@@ -105,6 +105,13 @@ def test_dry_run_prints_operations_without_performing_them(
         assert operation in output
 
 
+def test_fix_requires_a_repository_argument(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["codexo", "fix"])
+
+    with pytest.raises(SystemExit, match="requires at least one repository argument"):
+        codexo.main()
+
+
 @pytest.mark.parametrize("flag", ["-d", "--dry-run"])
 @pytest.mark.parametrize("codex_flags", [[], ["--codex"]])
 def test_fix_dry_run_lists_repositories_without_reading_them(

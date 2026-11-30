@@ -49,6 +49,7 @@ class FixCommand(BaseModel, frozen=True):
     """Report project descriptions and Codex titles without changing them."""
 
     repos: Annotated[list[str], tyro.conf.Positional]
+    """One or more repositories to report."""
     codex: Annotated[bool, tyro.conf.arg(prefix_name=False)] = True
     """Include Codex Project and chat titles."""
 
@@ -312,6 +313,8 @@ def main() -> None:
             return
         return
     if isinstance(command.action, FixCommand):
+        if not command.action.repos:
+            sys.exit("codexo fix requires at least one repository argument.")
         fix_repositories(command.action, command.dry_run)
         return
     if command.dry_run:
