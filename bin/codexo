@@ -1044,7 +1044,7 @@ def list_chats(server: AppServer, by_recent: bool) -> None:
         timestamp = datetime.fromtimestamp(chat.updatedAt, UTC).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )
-        print(f"{name}: `{cwd}` `{timestamp}`")
+        print(f"{name}: {cwd} {timestamp}")
 
 
 def projects_in_sidebar_order(server: AppServer) -> Iterator[AppProject]:

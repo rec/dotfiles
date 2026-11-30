@@ -67,10 +67,8 @@ def test_list_by_recent_prints_each_chat_with_its_working_directory_and_utc_upda
     codexo.main()
 
     latest, older = capsys.readouterr().out.splitlines()
-    assert latest == (
-        "🎪 showco 🎪 (fresh): `/Users/tom/code/showco` `2026-11-30T10:26:33Z`"
-    )
-    assert older == "(unnamed): `/Users/tom/code/other` `2026-11-30T10:26:32Z`"
+    assert latest == "🎪 showco 🎪 (fresh): /Users/tom/code/showco 2026-11-30T10:26:33Z"
+    assert older == "(unnamed): /Users/tom/code/other 2026-11-30T10:26:32Z"
 
 
 def test_list_follows_sidebar_project_order(
