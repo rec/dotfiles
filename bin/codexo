@@ -38,7 +38,12 @@ from websockets.sync.client import ClientConnection, unix_connect
 
 
 class ListCommand(BaseModel, frozen=True):
-    """List unarchived Codex chats, most recently updated first."""
+    """List unarchived Codex chats in sidebar project order."""
+
+    by_recent: Annotated[
+        bool, tyro.conf.arg(prefix_name=False), tyro.conf.FlagCreatePairsOff
+    ] = False
+    """List all chats by last update time, newest first."""
 
 
 class RetireCommand(BaseModel, frozen=True):
@@ -139,6 +144,7 @@ class Chat(BaseModel, frozen=True):
     updatedAt: int
     status: dict[str, object]
     section: ChatSection | None = None
+    projectId: str | None = None
 
 
 class ChatPage(BaseModel, frozen=True):
@@ -173,6 +179,7 @@ class ProjectRoot(BaseModel, frozen=True):
 
 
 class AppProject(BaseModel, frozen=True):
+    id: str
     name: str
     roots: list[ProjectRoot]
 
@@ -303,11 +310,13 @@ def main() -> None:
     command = tyro.cli(CodexoCommand)
     if isinstance(command.action, ListCommand):
         if command.dry_run:
+            if not command.action.by_recent:
+                print("project/list: read sidebar project positions.")
             print("thread/list: list unarchived chats by last update time.")
             return
         try:
             with app_server(CODEX_EXECUTABLE, experimental=True, quiet=True) as server:
-                list_chats(server)
+                list_chats(server, command.action.by_recent)
         except (
             OSError,
             RuntimeError,
@@ -951,20 +960,11 @@ def github_description(directory: Path) -> str:
 
 
 def codex_info(server: AppServer, directory: Path) -> CodexInfo:
-    projects: list[str] = []
-    cursor: str | None = None
-    while True:
-        page = ProjectPage.model_validate(
-            server.request("project/list", {"cursor": cursor})
-        )
-        projects.extend(
-            p.name
-            for p in page.data
-            if any(r.path.resolve() == directory for r in p.roots)
-        )
-        if page.nextCursor is None:
-            break
-        cursor = page.nextCursor
+    projects = [
+        p.name
+        for p in projects_in_sidebar_order(server)
+        if any(r.path.resolve() == directory for r in p.roots)
+    ]
     if len(projects) > 1:
         raise RuntimeError(f"Multiple Codex projects at {directory}: {projects}")
     info = CodexInfo(project=projects[0] if projects else None)
@@ -1029,17 +1029,41 @@ def print_dry_run(thread_id: str | None, retire_prompt: bool = True) -> None:
     )
 
 
-def list_chats(server: AppServer) -> None:
+def list_chats(server: AppServer, by_recent: bool) -> None:
+    chats = unarchived_chats_by_recency(server)
+    if not by_recent:
+        positions = {p.id: i for i, p in enumerate(projects_in_sidebar_order(server))}
+        chats = iter(
+            sorted(
+                chats, key=lambda c: positions.get(c.projectId or "", len(positions))
+            )
+        )
+    for chat in chats:
+        name = " ".join((chat.name or "(unnamed)").splitlines())
+        cwd = str(chat.cwd).replace("\r", r"\r").replace("\n", r"\n")
+        timestamp = datetime.fromtimestamp(chat.updatedAt, UTC).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        print(f"{name}: `{cwd}` `{timestamp}`")
+
+
+def projects_in_sidebar_order(server: AppServer) -> Iterator[AppProject]:
+    cursor: str | None = None
+    while True:
+        page = ProjectPage.model_validate(
+            server.request("project/list", {"cursor": cursor, "sortKey": "position"})
+        )
+        yield from page.data
+        if page.nextCursor is None:
+            return
+        cursor = page.nextCursor
+
+
+def unarchived_chats_by_recency(server: AppServer) -> Iterator[Chat]:
     cursor: str | None = None
     while True:
         page = unarchived_chat_page(server, cursor, limit=100)
-        for chat in page.data:
-            name = " ".join((chat.name or "(unnamed)").splitlines())
-            cwd = str(chat.cwd).replace("\r", r"\r").replace("\n", r"\n")
-            timestamp = datetime.fromtimestamp(chat.updatedAt, UTC).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            )
-            print(f"{name}: `{cwd}` `{timestamp}`")
+        yield from page.data
         if page.nextCursor is None:
             return
         cursor = page.nextCursor

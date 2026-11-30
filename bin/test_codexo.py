@@ -22,7 +22,7 @@ sys.modules[spec.name] = codexo
 spec.loader.exec_module(codexo)
 
 
-def test_list_prints_each_chat_with_its_working_directory_and_utc_update_time(
+def test_list_by_recent_prints_each_chat_with_its_working_directory_and_utc_update_time(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -62,7 +62,7 @@ def test_list_prints_each_chat_with_its_working_directory_and_utc_update_time(
 
     monkeypatch.setattr(server, "request", request)
     monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
-    monkeypatch.setattr(sys, "argv", ["codexo", "list"])
+    monkeypatch.setattr(sys, "argv", ["codexo", "list", "--by-recent"])
 
     codexo.main()
 
@@ -71,6 +71,48 @@ def test_list_prints_each_chat_with_its_working_directory_and_utc_update_time(
         "🎪 showco 🎪 (fresh): `/Users/tom/code/showco` `2026-11-30T10:26:33Z`"
     )
     assert older == "(unnamed): `/Users/tom/code/other` `2026-11-30T10:26:32Z`"
+
+
+def test_list_follows_sidebar_project_order(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server = codexo.AppServer(StringIO(), StringIO())
+
+    def request(method: str, params: dict[str, object]) -> dict[str, object]:
+        if method == "project/list":
+            assert params["sortKey"] == "position"
+            if params["cursor"] is None:
+                return {
+                    "data": [{"id": "first", "name": "Z project", "roots": []}],
+                    "nextCursor": "project-page-2",
+                }
+            assert params["cursor"] == "project-page-2"
+            return {"data": [{"id": "second", "name": "A project", "roots": []}]}
+        assert method == "thread/list"
+        assert params["sortKey"] == "updated_at"
+        assignments = ["second", "first", None, "first"]
+        return {
+            "data": [
+                {
+                    "id": str(i),
+                    "name": str(i),
+                    "projectId": p,
+                    "cwd": "/shared",
+                    "updatedAt": 1796034393 - i,
+                    "status": {"type": "idle"},
+                }
+                for i, p in enumerate(assignments)
+            ]
+        }
+
+    monkeypatch.setattr(server, "request", request)
+    monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
+    monkeypatch.setattr(sys, "argv", ["codexo", "list"])
+
+    codexo.main()
+
+    titles = [line.split(":", 1)[0] for line in capsys.readouterr().out.splitlines()]
+    assert titles == ["1", "3", "0", "2"]
 
 
 @pytest.mark.parametrize("flags", [[], ["-v"], ["--verbose"]])
@@ -527,10 +569,16 @@ def test_codex_info_matches_exact_roots_and_keeps_project_separate_from_chats(
     tmp_path: Path,
     matches: int,
 ) -> None:
-    projects = [{"name": "Other project", "roots": [{"path": str(tmp_path / "child")}]}]
+    projects = [
+        {
+            "id": "other",
+            "name": "Other project",
+            "roots": [{"path": str(tmp_path / "child")}],
+        }
+    ]
     selected = [
-        {"name": "Project title", "roots": [{"path": str(tmp_path)}]}
-        for _ in range(matches)
+        {"id": str(i), "name": "Project title", "roots": [{"path": str(tmp_path)}]}
+        for i in range(matches)
     ]
     messages = [
         {"id": 1, "result": {"data": projects, "nextCursor": "more-projects"}},
