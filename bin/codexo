@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import re
 import shlex
 import signal
 import subprocess
@@ -61,6 +62,34 @@ class FixCommand(BaseModel, frozen=True):
     """One or more repositories to report."""
     codex: Annotated[bool, tyro.conf.arg(prefix_name=False)] = True
     """Include Codex Project and chat titles."""
+
+
+class IconsListCommand(BaseModel, frozen=True):
+    """List project descriptions and icons as TOML."""
+
+
+class IconsFixCommand(BaseModel, frozen=True):
+    """Choose and apply project descriptions and icons."""
+
+    dry_run: Annotated[
+        bool,
+        tyro.conf.arg(aliases=["-d"], prefix_name=False),
+        tyro.conf.FlagCreatePairsOff,
+    ] = False
+    """Ask for choices and preview changes without writing them."""
+
+
+class IconsCommand(BaseModel, frozen=True):
+    """Inspect and reconcile metadata for projects with pinned chats."""
+
+    action: (
+        Annotated[
+            IconsListCommand, tyro.conf.subcommand(name="list", prefix_name=False)
+        ]
+        | Annotated[
+            IconsFixCommand, tyro.conf.subcommand(name="fix", prefix_name=False)
+        ]
+    )
 
 
 class BridgeCommand(BaseModel, frozen=True):
@@ -122,6 +151,7 @@ class CodexoCommand(BaseModel, frozen=True):
         Annotated[RetireCommand, tyro.conf.subcommand(name="retire", prefix_name=False)]
         | Annotated[ListCommand, tyro.conf.subcommand(name="list", prefix_name=False)]
         | Annotated[FixCommand, tyro.conf.subcommand(name="fix", prefix_name=False)]
+        | Annotated[IconsCommand, tyro.conf.subcommand(name="icons", prefix_name=False)]
         | Annotated[WatchCommand, tyro.conf.subcommand(name="watch", prefix_name=False)]
         | Annotated[
             BridgeCommand, tyro.conf.subcommand(name="bridge", prefix_name=False)
@@ -187,6 +217,15 @@ class AppProject(BaseModel, frozen=True):
 class ProjectPage(BaseModel, frozen=True):
     data: list[AppProject]
     nextCursor: str | None = None
+
+
+class ProjectIcons(BaseModel, frozen=True):
+    project: AppProject
+    chats: list[Chat]
+    directory: Path | None
+    pyproject: str | None
+    readme: str | None
+    github: str | None
 
 
 class CodexInfo(BaseModel, frozen=True):
@@ -308,6 +347,34 @@ class AppServer:
 
 def main() -> None:
     command = tyro.cli(CodexoCommand)
+    if isinstance(command.action, IconsCommand):
+        action = command.action.action
+        try:
+            if command.dry_run:
+                print("Read pinned chats and their project metadata.")
+            elif isinstance(action, IconsFixCommand) and not action.dry_run:
+                with desktop_server() as server:
+                    fix_icons(server, dry_run=False)
+            else:
+                with app_server(
+                    CODEX_EXECUTABLE, experimental=True, quiet=True
+                ) as server:
+                    if isinstance(action, IconsFixCommand):
+                        fix_icons(server, dry_run=True)
+                    else:
+                        list_icons(server)
+        except (
+            OSError,
+            RuntimeError,
+            ValueError,
+            EOFError,
+            WebSocketException,
+            subprocess.CalledProcessError,
+        ) as error:
+            sys.exit(str(error))
+        except KeyboardInterrupt:
+            sys.exit("Interrupted.")
+        return
     if isinstance(command.action, ListCommand):
         if command.dry_run:
             if not command.action.by_recent:
@@ -959,6 +1026,219 @@ def github_description(directory: Path) -> str:
     ).stdout.rstrip("\n")
 
 
+def pinned_project_icons(server: AppServer) -> Iterator[ProjectIcons]:
+    pinned: dict[str, list[Chat]] = {}
+    for chat in unarchived_chats_by_recency(server, section_id=PINNED_SECTION_ID):
+        if chat.projectId is not None:
+            pinned.setdefault(chat.projectId, []).append(chat)
+    projects = sorted(
+        (p for p in projects_in_sidebar_order(server) if p.id in pinned),
+        key=lambda p: "".join(icon_parts(p.name)[1:]).casefold(),
+    )
+    for project in projects:
+        directory = next((r.path for r in project.roots if r.path.is_dir()), None)
+        values: dict[str, str | None] = {
+            "pyproject": None,
+            "readme": None,
+            "github": None,
+        }
+        if directory is not None:
+            for key, read in (
+                ("pyproject", pyproject_description),
+                ("readme", readme_heading),
+                ("github", github_description),
+            ):
+                try:
+                    values[key] = read(directory)
+                except (FileNotFoundError, KeyError, StopIteration):
+                    continue
+                except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                    print(
+                        f"{project.name}: could not read {key}: {error}",
+                        file=sys.stderr,
+                    )
+        yield ProjectIcons(
+            project=project,
+            chats=pinned[project.id],
+            directory=directory,
+            pyproject=values["pyproject"],
+            readme=values["readme"],
+            github=values["github"],
+        )
+
+
+def list_icons(server: AppServer) -> None:
+    document = tomlkit.document()
+    projects = tomlkit.aot()
+    for info in pinned_project_icons(server):
+        table = tomlkit.table()
+        table.update(
+            {
+                "pyproject": info.pyproject or "",
+                "github": info.github or "",
+                "README": info.readme or "",
+                "codex_project": info.project.name,
+                "codex_chats": [c.name or "" for c in info.chats],
+            }
+        )
+        projects.append(table)
+    document["projects"] = projects if projects else []
+    print(tomlkit.dumps(document), end="")
+
+
+def icon_parts(value: str) -> tuple[str, str, str]:
+    title = value.strip()
+    match = re.fullmatch(r"(\S+) (.+) \1( \(.*\))?", title)
+    icon, body, outer_suffix = match.groups() if match else ("", title, "")
+    name, separator, suffix = body.partition(" (")
+    return icon, name, separator + suffix + (outer_suffix or "")
+
+
+def choose_icon_value(label: str, values: list[str]) -> str:
+    choices = list(dict.fromkeys(v for v in values if v))
+    print(f"{label}:\n")
+    for index, choice in enumerate(choices, 1):
+        print(f"{index}. {choice}")
+    while True:
+        answer = input("\nOr type your answer: ").strip()
+        if re.fullmatch(r"[0-9]+", answer):
+            if 1 <= (index := int(answer)) <= len(choices):
+                return choices[index - 1]
+        elif answer and (label != "Icon" or len(answer.split()) == 1):
+            return answer
+        print("Enter an option number or type a value.")
+
+
+def fix_icons(server: AppServer, dry_run: bool) -> None:
+    for info in pinned_project_icons(server):
+        project = info.project
+        project_icon, name, suffix = icon_parts(project.name)
+        name += suffix
+        descriptions: list[str] = []
+        icons = [project_icon, *(icon_parts(c.name or "")[0] for c in info.chats)]
+        for source, value in (
+            ("pyproject", info.pyproject),
+            ("github", info.github),
+            ("README", info.readme),
+        ):
+            if value:
+                icon, body, suffix = icon_parts(value)
+                icons.append(icon)
+                body += suffix
+                if source == "README":
+                    body = re.sub(r"^`[^`]+`:\s*", "", body)
+                if body not in {name, f"`{name}`"}:
+                    descriptions.append(body)
+        print(f"\n{name}")
+        description = choose_icon_value("Description", descriptions)
+        icon = choose_icon_value("Icon", icons)
+        description_text = f"{icon} {description} {icon}"
+        if info.directory is not None:
+            update_icon_files(
+                info.directory,
+                description_text,
+                f"{icon} `{name}`: {description} {icon}",
+                dry_run,
+            )
+            if info.github is not None and info.github != description_text:
+                print(f"GitHub description: {description_text}")
+                if not dry_run:
+                    subprocess.run(
+                        ["gh", "repo", "edit", "--description", description_text],
+                        cwd=info.directory,
+                        check=True,
+                    )
+        new_name = f"{icon} {name} {icon}"
+        if project.name != new_name:
+            print(f"Codex project: {project.name} -> {new_name}")
+            if not dry_run:
+                server.request(
+                    "project/update", {"projectId": project.id, "name": new_name}
+                )
+        for chat in info.chats:
+            _, title, suffix = icon_parts(chat.name or name)
+            new_title = f"{icon} {title} {icon}{suffix}"
+            if chat.name != new_title:
+                print(f"Codex chat: {chat.name or '(unnamed)'} -> {new_title}")
+                if not dry_run:
+                    server.request(
+                        "thread/name/set", {"threadId": chat.id, "name": new_title}
+                    )
+
+
+def update_icon_files(
+    directory: Path, description: str, heading: str, dry_run: bool
+) -> None:
+    changes: dict[str, str] = {}
+    pyproject = directory / "pyproject.toml"
+    if pyproject.is_file():
+        document = tomlkit.parse(pyproject.read_bytes())
+        project = document.get("project")
+        if isinstance(project, dict) and project.get("description") != description:
+            project["description"] = description
+            changes[pyproject.name] = tomlkit.dumps(document)
+    readme = directory / "README.md"
+    if readme.is_file():
+        lines = readme.read_bytes().decode().splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            if line.startswith("# "):
+                old_heading = line.rstrip("\r\n")
+                if old_heading != f"# {heading}":
+                    lines[index] = f"# {heading}" + line[len(old_heading) :]
+                    changes[readme.name] = "".join(lines)
+                break
+    if not changes:
+        return
+    files = list(changes)
+    for filename in files:
+        print(f"{filename}: {description if filename == pyproject.name else heading}")
+    if dry_run:
+        return
+    if any((directory / f).is_symlink() for f in files):
+        raise RuntimeError(f"{directory}: cannot edit symlinked project metadata.")
+    root = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.rstrip("\n")
+    if Path(root).resolve() != directory.resolve():
+        raise RuntimeError(f"{directory} is not a Git repository root.")
+    subprocess.run(
+        ["git", "ls-files", "--error-unmatch", "--", *files],
+        cwd=directory,
+        stdout=subprocess.DEVNULL,
+        check=True,
+    )
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--", *files],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    if status.stdout:
+        raise RuntimeError(
+            f"{directory}: commit existing changes to {', '.join(files)} first."
+        )
+    for filename, content in changes.items():
+        (directory / filename).write_bytes(content.encode())
+    subprocess.run(
+        [
+            "git",
+            "commit",
+            "--only",
+            "-m",
+            "Update project icon and description",
+            "--",
+            *files,
+        ],
+        cwd=directory,
+        check=True,
+    )
+
+
 def codex_info(server: AppServer, directory: Path) -> CodexInfo:
     projects = [
         p.name
@@ -1059,17 +1339,21 @@ def projects_in_sidebar_order(server: AppServer) -> Iterator[AppProject]:
         cursor = page.nextCursor
 
 
-def unarchived_chats_by_recency(server: AppServer) -> Iterator[Chat]:
+def unarchived_chats_by_recency(
+    server: AppServer, section_id: str | None = None
+) -> Iterator[Chat]:
     cursor: str | None = None
     while True:
-        page = unarchived_chat_page(server, cursor, limit=100)
+        page = unarchived_chat_page(server, cursor, limit=100, section_id=section_id)
         yield from page.data
         if page.nextCursor is None:
             return
         cursor = page.nextCursor
 
 
-def unarchived_chat_page(server: AppServer, cursor: str | None, limit: int) -> ChatPage:
+def unarchived_chat_page(
+    server: AppServer, cursor: str | None, limit: int, section_id: str | None = None
+) -> ChatPage:
     return ChatPage.model_validate(
         server.request(
             "thread/list",
@@ -1081,6 +1365,7 @@ def unarchived_chat_page(server: AppServer, cursor: str | None, limit: int) -> C
                 "useStateDbOnly": True,
                 "archived": False,
                 "sortKey": "updated_at",
+                **({"sectionId": section_id} if section_id is not None else {}),
             },
         )
     )

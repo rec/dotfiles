@@ -22,6 +22,162 @@ sys.modules[spec.name] = codexo
 spec.loader.exec_module(codexo)
 
 
+def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server = codexo.AppServer(StringIO(), StringIO())
+    (tmp_path / "README.md").write_text("# 🧿 `alpha`: A safer writer 🧿\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndescription = "🧿 A safer writer for files and streams 🧿"\n'
+    )
+
+    def request(method: str, params: dict[str, object]) -> dict[str, object]:
+        if method == "thread/list":
+            assert params["sectionId"] == codexo.PINNED_SECTION_ID
+            return {
+                "data": [
+                    {
+                        "id": p,
+                        "name": f"🧷 {p} 🧷",
+                        "cwd": str(tmp_path),
+                        "updatedAt": 0,
+                        "status": {},
+                        "projectId": p,
+                    }
+                    for p in ["zeta", "alpha"]
+                ]
+            }
+        assert method == "project/list"
+        return {
+            "data": [
+                {"id": "zeta", "name": "🐶 zeta 🐶", "roots": []},
+                {"id": "unused", "name": "unused", "roots": []},
+                {
+                    "id": "alpha",
+                    "name": "🧿 alpha 🧿",
+                    "roots": [{"path": str(tmp_path)}],
+                },
+            ]
+        }
+
+    monkeypatch.setattr(server, "request", request)
+    monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
+    monkeypatch.setattr(codexo, "github_description", lambda p: "🧷 A safer writer 🧷")
+    monkeypatch.setattr(sys, "argv", ["codexo", "icons", "list"])
+
+    codexo.main()
+
+    alpha, zeta = tomllib.loads(capsys.readouterr().out)["projects"]
+    assert alpha["codex_project"] == "🧿 alpha 🧿"
+    assert alpha["pyproject"] == "🧿 A safer writer for files and streams 🧿"
+    assert alpha["github"] == "🧷 A safer writer 🧷"
+    assert alpha["README"] == "🧿 `alpha`: A safer writer 🧿"
+    assert alpha["codex_chats"] == ["🧷 alpha 🧷"]
+    assert zeta["codex_project"] == "🐶 zeta 🐶"
+
+
+@pytest.mark.parametrize("dry_run", [None, "-d", "--dry-run"])
+def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dry_run: str | None,
+) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_bytes("# 🧿 `middy`: A safer writer 🧿\r\n\r\nBody.\r\n".encode())
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\ndescription = "🧿 A longer description 🧿"\n')
+    server = codexo.AppServer(StringIO(), StringIO())
+    mutations: list[tuple[str, dict[str, object]]] = []
+
+    def request(method: str, params: dict[str, object]) -> dict[str, object]:
+        if method == "thread/list":
+            assert params["sectionId"] == codexo.PINNED_SECTION_ID
+            return {
+                "data": [
+                    {
+                        "id": "chat",
+                        "name": "middy (slight return)",
+                        "cwd": str(tmp_path),
+                        "updatedAt": 0,
+                        "status": {},
+                        "projectId": "project",
+                    }
+                ]
+            }
+        if method == "project/list":
+            return {
+                "data": [
+                    {
+                        "id": "project",
+                        "name": "middy",
+                        "roots": [{"path": str(tmp_path)}],
+                    }
+                ]
+            }
+        mutations.append((method, params))
+        return {}
+
+    commands: list[list[str]] = []
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(args)
+        stdout = str(tmp_path) + "\n" if args[1] == "rev-parse" else ""
+        return subprocess.CompletedProcess(args, 0, stdout)
+
+    answers = iter(["2", "🐶"])
+    monkeypatch.setattr("builtins.input", lambda p: next(answers))
+    monkeypatch.setattr(server, "request", request)
+    monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
+    monkeypatch.setattr(codexo, "desktop_server", lambda: nullcontext(server))
+    monkeypatch.setattr(codexo, "github_description", lambda p: "🧷 A safer writer 🧷")
+    monkeypatch.setattr(codexo.subprocess, "run", run)
+    monkeypatch.setattr(
+        sys, "argv", ["codexo", "icons", "fix", *([dry_run] if dry_run else [])]
+    )
+
+    codexo.main()
+
+    output = capsys.readouterr().out
+    assert "1. A longer description" in output
+    assert output.count("2. A safer writer") == 1
+    assert "🐶 middy 🐶 (slight return)" in output
+    if dry_run:
+        assert not commands and not mutations
+        assert (
+            tomllib.loads(pyproject.read_text())["project"]["description"]
+            == "🧿 A longer description 🧿"
+        )
+        assert readme.read_bytes().startswith("# 🧿".encode())
+    else:
+        assert (
+            tomllib.loads(pyproject.read_text())["project"]["description"]
+            == "🐶 A safer writer 🐶"
+        )
+        assert (
+            readme.read_bytes()
+            == "# 🐶 `middy`: A safer writer 🐶\r\n\r\nBody.\r\n".encode()
+        )
+        assert commands[-2][-2:] == ["pyproject.toml", "README.md"]
+        assert commands[-2][:3] == ["git", "commit", "--only"]
+        assert commands[-1] == [
+            "gh",
+            "repo",
+            "edit",
+            "--description",
+            "🐶 A safer writer 🐶",
+        ]
+        assert mutations[0] == (
+            "project/update",
+            {"projectId": "project", "name": "🐶 middy 🐶"},
+        )
+        assert mutations[1] == (
+            "thread/name/set",
+            {"threadId": "chat", "name": "🐶 middy 🐶 (slight return)"},
+        )
+        assert len(mutations) == 2
+
+
 def test_list_by_recent_prints_each_chat_with_its_working_directory_and_utc_update_time(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

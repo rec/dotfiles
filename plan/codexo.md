@@ -68,6 +68,18 @@ Chats are newest first within each project. Unassigned chats appear last.
 Use `codexo list --by-recent` to list all chats newest first across projects.
 Each line shows the title, working directory, and last update time in UTC.
 
+`codexo icons list` reports the pyproject description, GitHub description,
+README heading, Codex project name, and pinned chat titles as TOML. It includes
+projects with at least one pinned chat, alphabetized by undecorated project name.
+
+`codexo icons fix` offers numbered description and icon choices for each of
+those projects and accepts custom answers. It commits changed tracked metadata
+files in the first available project root, updates the GitHub repository
+description with `gh`, and renames the project and its pinned chats through the
+desktop bridge. Chat title suffixes such as `(slight return)` are preserved.
+The file commits are local. Use `codexo icons fix --dry-run` or
+`codexo icons fix -d` to make the same choices and preview the writes.
+
 ## Project and working directory
 
 The user always creates chats from the application Project and never manually
