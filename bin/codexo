@@ -1,5 +1,5 @@
 #!/Users/tom/code/dotfiles/.venv/bin/python
-"""Retire Codex chats and report repository metadata.
+"""List and retire Codex chats and report repository metadata.
 
 Retire preserves cwd and name; application Project membership is unverified.
 Run `retire` to select a chat, or `retire THREAD_ID` for a specific chat.
@@ -17,7 +17,7 @@ import sys
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
@@ -35,6 +35,10 @@ from pydantic import (
 )
 from websockets.exceptions import ConnectionClosedOK, WebSocketException
 from websockets.sync.client import ClientConnection, unix_connect
+
+
+class ListCommand(BaseModel, frozen=True):
+    """List unarchived Codex chats, most recently updated first."""
 
 
 class RetireCommand(BaseModel, frozen=True):
@@ -111,6 +115,7 @@ class WatchCommand(BaseModel, frozen=True):
 class CodexoCommand(BaseModel, frozen=True):
     action: (
         Annotated[RetireCommand, tyro.conf.subcommand(name="retire", prefix_name=False)]
+        | Annotated[ListCommand, tyro.conf.subcommand(name="list", prefix_name=False)]
         | Annotated[FixCommand, tyro.conf.subcommand(name="fix", prefix_name=False)]
         | Annotated[WatchCommand, tyro.conf.subcommand(name="watch", prefix_name=False)]
         | Annotated[
@@ -131,6 +136,7 @@ class Chat(BaseModel, frozen=True):
     id: str
     name: str | None = None
     cwd: Path
+    updatedAt: int
     status: dict[str, object]
     section: ChatSection | None = None
 
@@ -295,6 +301,21 @@ class AppServer:
 
 def main() -> None:
     command = tyro.cli(CodexoCommand)
+    if isinstance(command.action, ListCommand):
+        if command.dry_run:
+            print("thread/list: list unarchived chats by last update time.")
+            return
+        try:
+            with app_server(CODEX_EXECUTABLE, experimental=True, quiet=True) as server:
+                list_chats(server)
+        except (
+            OSError,
+            RuntimeError,
+            ValidationError,
+            subprocess.SubprocessError,
+        ) as error:
+            sys.exit(str(error))
+        return
     if isinstance(command.action, BridgeCommand):
         if command.dry_run:
             print("Bridge desktop stdio to its private Unix WebSocket server.")
@@ -602,20 +623,7 @@ def watch_iteration(
     cursor: str | None = None
     candidates: list[Chat] = []
     while True:
-        page = ChatPage.model_validate(
-            server.request(
-                "thread/list",
-                {
-                    "cursor": cursor,
-                    "limit": 100,
-                    "sortKey": "updated_at",
-                    "archived": False,
-                    "modelProviders": [],
-                    "sourceKinds": THREAD_SOURCE_KINDS,
-                    "useStateDbOnly": True,
-                },
-            )
-        )
+        page = unarchived_chat_page(server, cursor, limit=100)
         candidates.extend(c for c in page.data if not test_only or c.name == "codexo")
         if page.nextCursor is None:
             break
@@ -1021,23 +1029,43 @@ def print_dry_run(thread_id: str | None, retire_prompt: bool = True) -> None:
     )
 
 
+def list_chats(server: AppServer) -> None:
+    cursor: str | None = None
+    while True:
+        page = unarchived_chat_page(server, cursor, limit=100)
+        for chat in page.data:
+            name = " ".join((chat.name or "(unnamed)").splitlines())
+            cwd = str(chat.cwd).replace("\r", r"\r").replace("\n", r"\n")
+            timestamp = datetime.fromtimestamp(chat.updatedAt, UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+            print(f"{name}: `{cwd}` `{timestamp}`")
+        if page.nextCursor is None:
+            return
+        cursor = page.nextCursor
+
+
+def unarchived_chat_page(server: AppServer, cursor: str | None, limit: int) -> ChatPage:
+    return ChatPage.model_validate(
+        server.request(
+            "thread/list",
+            {
+                "cursor": cursor,
+                "limit": limit,
+                "sourceKinds": THREAD_SOURCE_KINDS,
+                "modelProviders": [],
+                "useStateDbOnly": True,
+                "archived": False,
+                "sortKey": "updated_at",
+            },
+        )
+    )
+
+
 def select_chat(server: AppServer, verbose: bool) -> str:
     cursor: str | None = None
     while True:
-        page = ChatPage.model_validate(
-            server.request(
-                "thread/list",
-                {
-                    "cursor": cursor,
-                    "limit": 25,
-                    "sourceKinds": THREAD_SOURCE_KINDS,
-                    "modelProviders": [],
-                    "useStateDbOnly": True,
-                    "archived": False,
-                    "sortKey": "updated_at",
-                },
-            )
-        )
+        page = unarchived_chat_page(server, cursor, limit=25)
         if not page.data:
             raise RuntimeError("No unarchived Codex chats found")
         for i, chat in enumerate(page.data, 1):

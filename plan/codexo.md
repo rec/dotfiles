@@ -56,12 +56,15 @@ and reuse its existing `handover.md`. The file must exist and be nonempty; it
 does not need to be updated during this run. The replacement still receives
 `NEW_CHAT_PROMPT`, and pin transfer and final archiving follow the usual checks.
 
-`retire`, `fix`, and `watch` list chats from all source kinds and model providers
-using the state database. They list unarchived chats; `fix` additionally limits
-the results to the requested working directory. With no chat ID, `retire` offers
+`list`, `retire`, `fix`, and `watch` list chats from all source kinds and model
+providers using the state database. They list unarchived chats; `fix` additionally
+limits the results to the requested working directory. With no chat ID, `retire` offers
 an interactive picker with 25 chats per page, most recently updated first.
 The picker shows numbered chat names by default. Use top-level `--verbose` or
 `-v`, as in `codexo -v retire`, to also show chat IDs and working directories.
+
+`codexo list` prints one line per unarchived chat, most recently updated first.
+Each line shows the title, working directory, and last update time in UTC.
 
 ## Project and working directory
 

@@ -22,6 +22,57 @@ sys.modules[spec.name] = codexo
 spec.loader.exec_module(codexo)
 
 
+def test_list_prints_each_chat_with_its_working_directory_and_utc_update_time(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = codexo.AppServer(StringIO(), StringIO())
+    pages = {
+        None: {
+            "data": [
+                {
+                    "id": "showco",
+                    "name": "🎪 showco 🎪 (fresh)",
+                    "cwd": "/Users/tom/code/showco",
+                    "updatedAt": 1796034393,
+                    "status": {"type": "idle"},
+                }
+            ],
+            "nextCursor": "older",
+        },
+        "older": {
+            "data": [
+                {
+                    "id": "other",
+                    "cwd": "/Users/tom/code/other",
+                    "updatedAt": 1796034392,
+                    "status": {"type": "idle"},
+                }
+            ],
+        },
+    }
+
+    def request(method: str, params: dict[str, object]) -> dict[str, object]:
+        assert method == "thread/list"
+        assert params["sortKey"] == "updated_at"
+        assert params["archived"] is False
+        cursor = params["cursor"]
+        assert cursor is None or isinstance(cursor, str)
+        return pages[cursor]
+
+    monkeypatch.setattr(server, "request", request)
+    monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
+    monkeypatch.setattr(sys, "argv", ["codexo", "list"])
+
+    codexo.main()
+
+    latest, older = capsys.readouterr().out.splitlines()
+    assert latest == (
+        "🎪 showco 🎪 (fresh): `/Users/tom/code/showco` `2026-11-30T10:26:33Z`"
+    )
+    assert older == "(unnamed): `/Users/tom/code/other` `2026-11-30T10:26:32Z`"
+
+
 @pytest.mark.parametrize("flags", [[], ["-v"], ["--verbose"]])
 @pytest.mark.parametrize("retire_prompt", [False, True])
 def test_retire_picker_only_includes_chat_details_in_verbose_mode(
@@ -36,7 +87,13 @@ def test_retire_picker_only_includes_chat_details_in_verbose_mode(
         "request",
         lambda *a: {
             "data": [
-                {"id": "chat-id", "name": "Chat name", "cwd": "/repo", "status": {}}
+                {
+                    "id": "chat-id",
+                    "name": "Chat name",
+                    "cwd": "/repo",
+                    "updatedAt": 0,
+                    "status": {},
+                }
             ]
         },
     )
@@ -486,6 +543,7 @@ def test_codex_info_matches_exact_roots_and_keeps_project_separate_from_chats(
                         "id": "a",
                         "name": "First chat",
                         "cwd": str(tmp_path),
+                        "updatedAt": 0,
                         "status": {"type": "idle"},
                     }
                 ],
@@ -500,6 +558,7 @@ def test_codex_info_matches_exact_roots_and_keeps_project_separate_from_chats(
                         "id": "b",
                         "name": "Second chat",
                         "cwd": str(tmp_path),
+                        "updatedAt": 0,
                         "status": {"type": "idle"},
                     }
                 ]
@@ -648,6 +707,7 @@ def test_old_chat_is_archived_only_after_handover_and_summary_succeed(
                     "id": "old",
                     "name": "Original name",
                     "cwd": str(tmp_path),
+                    "updatedAt": 0,
                     "status": {"type": "active" if failure == "busy" else "idle"},
                     "section": {"id": codexo.PINNED_SECTION_ID} if pinned else None,
                 }
@@ -661,6 +721,7 @@ def test_old_chat_is_archived_only_after_handover_and_summary_succeed(
                     "cwd": str(
                         tmp_path / "other" if failure == "wrong_cwd" else tmp_path
                     ),
+                    "updatedAt": 0,
                     "status": {"type": "idle"},
                 }
             }

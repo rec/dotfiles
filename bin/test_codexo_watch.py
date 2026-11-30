@@ -45,6 +45,7 @@ def watch_context(
             "id": "latest",
             "name": "Latest chat",
             "cwd": str(tmp_path),
+            "updatedAt": 0,
             "status": {"type": "idle"},
         }
         if method == "account/rateLimits/read":
