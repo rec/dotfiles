@@ -34,6 +34,7 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
     def request(method: str, params: dict[str, object]) -> dict[str, object]:
         if method == "thread/list":
             assert params["sectionId"] == codexo.PINNED_SECTION_ID
+            assert params["sortKey"] == "section_position"
             return {
                 "data": [
                     {
@@ -42,7 +43,7 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
                         "cwd": str(tmp_path),
                         "updatedAt": 0,
                         "status": {},
-                        "projectId": p,
+                        "projectId": "zeta" if p == "zeta" else None,
                     }
                     for p in ["zeta", "alpha"]
                 ]
@@ -93,6 +94,7 @@ def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
     def request(method: str, params: dict[str, object]) -> dict[str, object]:
         if method == "thread/list":
             assert params["sectionId"] == codexo.PINNED_SECTION_ID
+            assert params["sortKey"] == "section_position"
             return {
                 "data": [
                     {

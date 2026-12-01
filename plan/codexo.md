@@ -71,6 +71,8 @@ Each line shows the title, working directory, and last update time in UTC.
 `codexo icons list` reports the pyproject description, GitHub description,
 README heading, Codex project name, and pinned chat titles as TOML. It includes
 projects with at least one pinned chat, alphabetized by undecorated project name.
+When a pinned chat has no project ID, an exact working-directory match to a
+single project root supplies the project.
 
 `codexo icons fix` offers numbered description and icon choices for each of
 those projects and accepts custom answers. It commits changed tracked metadata

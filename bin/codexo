@@ -1027,15 +1027,24 @@ def github_description(directory: Path) -> str:
 
 
 def pinned_project_icons(server: AppServer) -> Iterator[ProjectIcons]:
-    pinned: dict[str, list[Chat]] = {}
-    for chat in unarchived_chats_by_recency(server, section_id=PINNED_SECTION_ID):
-        if chat.projectId is not None:
-            pinned.setdefault(chat.projectId, []).append(chat)
-    projects = sorted(
-        (p for p in projects_in_sidebar_order(server) if p.id in pinned),
-        key=lambda p: "".join(icon_parts(p.name)[1:]).casefold(),
-    )
+    projects = list(projects_in_sidebar_order(server))
+    projects_by_root: dict[Path, set[str]] = {}
     for project in projects:
+        for root in project.roots:
+            projects_by_root.setdefault(root.path.resolve(), set()).add(project.id)
+    pinned: dict[str, list[Chat]] = {}
+    for chat in unarchived_chats(server, section_id=PINNED_SECTION_ID):
+        project_id = chat.projectId
+        if project_id is None:
+            matches = projects_by_root.get(chat.cwd.resolve())
+            if matches is None or len(matches) != 1:
+                continue
+            (project_id,) = matches
+        pinned.setdefault(project_id, []).append(chat)
+    for project in sorted(
+        (p for p in projects if p.id in pinned),
+        key=lambda p: "".join(icon_parts(p.name)[1:]).casefold(),
+    ):
         directory = next((r.path for r in project.roots if r.path.is_dir()), None)
         values: dict[str, str | None] = {
             "pyproject": None,
@@ -1310,7 +1319,7 @@ def print_dry_run(thread_id: str | None, retire_prompt: bool = True) -> None:
 
 
 def list_chats(server: AppServer, by_recent: bool) -> None:
-    chats = unarchived_chats_by_recency(server)
+    chats = unarchived_chats(server)
     if not by_recent:
         positions = {p.id: i for i, p in enumerate(projects_in_sidebar_order(server))}
         chats = iter(
@@ -1339,7 +1348,7 @@ def projects_in_sidebar_order(server: AppServer) -> Iterator[AppProject]:
         cursor = page.nextCursor
 
 
-def unarchived_chats_by_recency(
+def unarchived_chats(
     server: AppServer, section_id: str | None = None
 ) -> Iterator[Chat]:
     cursor: str | None = None
@@ -1364,7 +1373,9 @@ def unarchived_chat_page(
                 "modelProviders": [],
                 "useStateDbOnly": True,
                 "archived": False,
-                "sortKey": "updated_at",
+                "sortKey": "section_position"
+                if section_id is not None
+                else "updated_at",
                 **({"sectionId": section_id} if section_id is not None else {}),
             },
         )
