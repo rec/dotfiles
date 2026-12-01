@@ -131,7 +131,11 @@ def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
     monkeypatch.setattr("builtins.input", lambda p: next(answers))
     monkeypatch.setattr(server, "request", request)
     monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
-    monkeypatch.setattr(codexo, "desktop_server", lambda: nullcontext(server))
+    monkeypatch.setattr(
+        codexo,
+        "desktop_server",
+        lambda: pytest.fail("Icons must work without the bridge"),
+    )
     monkeypatch.setattr(codexo, "github_description", lambda p: "🧷 A safer writer 🧷")
     monkeypatch.setattr(codexo.subprocess, "run", run)
     monkeypatch.setattr(

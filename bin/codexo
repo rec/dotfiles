@@ -352,15 +352,12 @@ def main() -> None:
         try:
             if command.dry_run:
                 print("Read pinned chats and their project metadata.")
-            elif isinstance(action, IconsFixCommand) and not action.dry_run:
-                with desktop_server() as server:
-                    fix_icons(server, dry_run=False)
             else:
                 with app_server(
                     CODEX_EXECUTABLE, experimental=True, quiet=True
                 ) as server:
                     if isinstance(action, IconsFixCommand):
-                        fix_icons(server, dry_run=True)
+                        fix_icons(server, dry_run=action.dry_run)
                     else:
                         list_icons(server)
         except (
@@ -368,7 +365,6 @@ def main() -> None:
             RuntimeError,
             ValueError,
             EOFError,
-            WebSocketException,
             subprocess.CalledProcessError,
         ) as error:
             sys.exit(str(error))

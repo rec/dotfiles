@@ -78,7 +78,8 @@ single project root supplies the project.
 those projects and accepts custom answers. It commits changed tracked metadata
 files in the first available project root, updates the GitHub repository
 description with `gh`, and renames the project and its pinned chats through the
-desktop bridge. Chat title suffixes such as `(slight return)` are preserved.
+bundled app-server over stdio. This command works independently of the desktop
+bridge. Chat title suffixes such as `(slight return)` are preserved.
 The file commits are local. Use `codexo icons fix --dry-run` or
 `codexo icons fix -d` to make the same choices and preview the writes.
 
