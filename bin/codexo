@@ -1099,8 +1099,7 @@ def icon_parts(value: str) -> tuple[str, str, str]:
     return icon, name, separator + suffix + (outer_suffix or "")
 
 
-def choose_icon_value(label: str, values: list[str]) -> str:
-    choices = list(dict.fromkeys(v for v in values if v))
+def choose_icon_value(label: str, choices: list[str]) -> str:
     print(f"{label}:\n")
     for index, choice in enumerate(choices, 1):
         print(f"{index}. {choice}")
@@ -1134,9 +1133,25 @@ def fix_icons(server: AppServer, dry_run: bool) -> None:
                     body = re.sub(r"^`[^`]+`:\s*", "", body)
                 if body not in {name, f"`{name}`"}:
                     descriptions.append(body)
+        descriptions = list(dict.fromkeys(d for d in descriptions if d))
+        icons = list(dict.fromkeys(i for i in icons if i))
+        if not descriptions:
+            print(f"{name} has no description.")
+            continue
+        if not icons:
+            print(f"{name} has no icon.")
+            for description in descriptions:
+                print(f"  {description}")
+            continue
+        if len(descriptions) == len(icons) == 1:
+            continue
         print(f"\n{name}")
-        description = choose_icon_value("Description", descriptions)
-        icon = choose_icon_value("Icon", icons)
+        description = (
+            choose_icon_value("Description", descriptions)
+            if len(descriptions) > 1
+            else descriptions[0]
+        )
+        icon = choose_icon_value("Icon", icons) if len(icons) > 1 else icons[0]
         description_text = f"{icon} {description} {icon}"
         if info.directory is not None:
             update_icon_files(

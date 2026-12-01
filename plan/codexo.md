@@ -75,8 +75,11 @@ When a pinned chat has no project ID, an exact working-directory match to a
 single project root supplies the project.
 
 `codexo icons fix` offers numbered description and icon choices for each of
-those projects and accepts custom answers. It commits changed tracked metadata
-files in the first available project root, updates the GitHub repository
+those projects when there are multiple distinct values and accepts custom
+answers. A single value is selected automatically. Projects with one description
+and one icon are skipped. Projects missing either value are reported, along with
+any available descriptions, and skipped. It commits changed tracked metadata files
+in the first available project root, updates the GitHub repository
 description with `gh`, and renames the project and its pinned chats through the
 bundled app-server over stdio. This command works independently of the desktop
 bridge. Chat title suffixes such as `(slight return)` are preserved.

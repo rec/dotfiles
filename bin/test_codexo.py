@@ -184,6 +184,52 @@ def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
         assert len(mutations) == 2
 
 
+@pytest.mark.parametrize(
+    ("pyproject", "github", "prompts", "missing_icon"),
+    [
+        ("🧿 A writer 🧿", "🧿 A writer 🧿", [], False),
+        ("🧿 A writer 🧿", "🧿 A safer writer 🧿", ["Description"], False),
+        ("🧿 A writer 🧿", "🧷 A writer 🧷", ["Icon"], False),
+        ("A writer", "A safer writer", [], True),
+    ],
+)
+def test_icons_fix_prompts_only_for_conflicts_and_reports_missing_icons(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    pyproject: str,
+    github: str,
+    prompts: list[str],
+    missing_icon: bool,
+) -> None:
+    info = codexo.ProjectIcons(
+        project=codexo.AppProject(id="project", name="writer", roots=[]),
+        chats=[],
+        directory=None,
+        pyproject=pyproject,
+        readme=None,
+        github=github,
+    )
+    server = codexo.AppServer(StringIO(), StringIO())
+    monkeypatch.setattr(codexo, "pinned_project_icons", lambda s: iter([info]))
+    monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
+    monkeypatch.setattr(sys, "argv", ["codexo", "icons", "fix", "-d"])
+    answers = iter(["1"] * len(prompts))
+    monkeypatch.setattr("builtins.input", lambda p: next(answers))
+
+    codexo.main()
+
+    output = capsys.readouterr().out
+    assert [p for p in ("Description", "Icon") if f"{p}:\n\n" in output] == prompts
+    if prompts:
+        assert "Codex project: writer -> 🧿 writer 🧿" in output
+    elif missing_icon:
+        assert "writer has no icon." in output
+        assert "  A writer\n" in output
+        assert "  A safer writer\n" in output
+    else:
+        assert output == ""
+
+
 def test_list_by_recent_prints_each_chat_with_its_working_directory_and_utc_update_time(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
