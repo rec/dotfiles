@@ -1032,7 +1032,14 @@ def pinned_project_icons(server: AppServer) -> Iterator[ProjectIcons]:
     for chat in unarchived_chats(server, section_id=PINNED_SECTION_ID):
         project_id = chat.projectId
         if project_id is None:
-            matches = projects_by_root.get(chat.cwd.resolve())
+            cwd = chat.cwd.resolve()
+            matches = projects_by_root.get(cwd)
+            if matches is None and cwd.is_dir():
+                matches = {
+                    p
+                    for r in git_worktree_roots(cwd)
+                    for p in projects_by_root.get(r, ())
+                }
             if matches is None or len(matches) != 1:
                 continue
             (project_id,) = matches
@@ -1070,6 +1077,22 @@ def pinned_project_icons(server: AppServer) -> Iterator[ProjectIcons]:
             readme=values["readme"],
             github=values["github"],
         )
+
+
+def git_worktree_roots(directory: Path) -> Iterator[Path]:
+    try:
+        result = subprocess.run(
+            ["git", "worktree", "list", "--porcelain", "-z"],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return
+    for field in result.stdout.split("\0"):
+        if field.startswith("worktree "):
+            yield Path(field.removeprefix("worktree ")).resolve()
 
 
 def list_icons(server: AppServer) -> None:
@@ -1141,9 +1164,9 @@ def fix_icons(server: AppServer, dry_run: bool) -> None:
         if not descriptions:
             print(f"{name} has no description.")
             continue
-        if len(descriptions) == len(icons) == 1:
-            continue
-        print(f"\n{name}")
+        choices_agree = len(descriptions) == len(icons) == 1
+        if not choices_agree:
+            print(f"\n{name}")
         description = (
             choose_icon_value("Description", descriptions)
             if len(descriptions) > 1
@@ -1151,7 +1174,7 @@ def fix_icons(server: AppServer, dry_run: bool) -> None:
         )
         icon = icons[0] if len(icons) == 1 else choose_icon_value("Icon", icons)
         description_text = f"{icon} {description} {icon}"
-        if info.directory is not None:
+        if not choices_agree and info.directory is not None:
             update_icon_files(
                 info.directory,
                 description_text,
@@ -1167,15 +1190,19 @@ def fix_icons(server: AppServer, dry_run: bool) -> None:
                         check=True,
                     )
         new_name = f"{icon} {name} {icon}"
-        if project.name != new_name:
+        if not choices_agree and project.name != new_name:
             print(f"Codex project: {project.name} -> {new_name}")
             if not dry_run:
                 server.request(
                     "project/update", {"projectId": project.id, "name": new_name}
                 )
         for chat in info.chats:
-            _, title, suffix = icon_parts(chat.name or name)
-            new_title = f"{icon} {title} {icon}{suffix}"
+            _, title, trailing = icon_parts(chat.name or name)
+            undecorated = title + trailing
+            if not re.match(rf"{re.escape(name)}(?=$|[\s:(])", undecorated):
+                continue
+            suffix = undecorated[len(name) :]
+            new_title = f"{icon} {name} {icon}{suffix}"
             if chat.name != new_title:
                 print(f"Codex chat: {chat.name or '(unnamed)'} -> {new_title}")
                 if not dry_run:

@@ -71,19 +71,22 @@ Each line shows the title, working directory, and last update time in UTC.
 `codexo icons list` reports the pyproject description, GitHub description,
 README heading, Codex project name, and pinned chat titles as TOML. It includes
 projects with at least one pinned chat, alphabetized by undecorated project name.
-When a pinned chat has no project ID, an exact working-directory match to a
-single project root supplies the project.
+When a pinned chat has no project ID, its working directory can identify the
+project through a registered root or a linked Git worktree. The match must
+identify a single project.
 
 `codexo icons fix` offers numbered description and icon choices for each of
 those projects when there are multiple distinct values and accepts custom
-answers. A single value is selected automatically. Projects with one description
-and one icon are skipped. Projects with a description and no icon prompt for a
+answers. A single value is selected automatically. With one description and
+one icon, it only repairs pinned titles that need that icon or suffix placement.
+Projects with a description and no icon prompt for a
 new icon. Projects with no description are reported and skipped.
 The command commits changed tracked metadata files
 in the first available project root, updates the GitHub repository
 description with `gh`, and renames the project and its pinned chats through the
 bundled app-server over stdio. This command works independently of the desktop
-bridge. Chat title suffixes such as `(slight return)` are preserved.
+bridge. It wraps the leading project name in the icon, leaving suffixes such as
+`- main` and `(slight return)` at the end of the pinned chat title.
 The file commits are local. Use `codexo icons fix --dry-run` or
 `codexo icons fix -d` to make the same choices and preview the writes.
 

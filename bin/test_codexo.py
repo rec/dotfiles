@@ -26,6 +26,8 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     server = codexo.AppServer(StringIO(), StringIO())
+    worktree = tmp_path / "linked worktree"
+    worktree.mkdir()
     (tmp_path / "README.md").write_text("# 🧿 `alpha`: A safer writer 🧿\n")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\ndescription = "🧿 A safer writer for files and streams 🧿"\n'
@@ -40,12 +42,12 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
                     {
                         "id": p,
                         "name": f"🧷 {p} 🧷",
-                        "cwd": str(tmp_path),
+                        "cwd": str(worktree if p == "linked" else tmp_path),
                         "updatedAt": 0,
                         "status": {},
                         "projectId": "zeta" if p == "zeta" else None,
                     }
-                    for p in ["zeta", "alpha"]
+                    for p in ["zeta", "alpha", "linked"]
                 ]
             }
         assert method == "project/list"
@@ -61,6 +63,16 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
             ]
         }
 
+    def run(
+        args: list[str], *, cwd: Path, **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        assert args == ["git", "worktree", "list", "--porcelain", "-z"]
+        assert cwd == worktree.resolve()
+        return subprocess.CompletedProcess(
+            args, 0, f"worktree {tmp_path}\0\0worktree {worktree}\0\0"
+        )
+
+    monkeypatch.setattr(codexo.subprocess, "run", run)
     monkeypatch.setattr(server, "request", request)
     monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
     monkeypatch.setattr(codexo, "github_description", lambda p: "🧷 A safer writer 🧷")
@@ -73,7 +85,7 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
     assert alpha["pyproject"] == "🧿 A safer writer for files and streams 🧿"
     assert alpha["github"] == "🧷 A safer writer 🧷"
     assert alpha["README"] == "🧿 `alpha`: A safer writer 🧿"
-    assert alpha["codex_chats"] == ["🧷 alpha 🧷"]
+    assert alpha["codex_chats"] == ["🧷 alpha 🧷", "🧷 linked 🧷"]
     assert zeta["codex_project"] == "🐶 zeta 🐶"
 
 
@@ -226,6 +238,52 @@ def test_icons_fix_prompts_for_conflicts_and_accepts_new_icons(
         assert f"Codex project: writer -> {icon} writer {icon}" in output
     else:
         assert output == ""
+
+
+def test_icons_fix_repairs_pinned_title_suffixes_without_prompting_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = codexo.AppServer(StringIO(), StringIO())
+    info = codexo.ProjectIcons(
+        project=codexo.AppProject(id="project", name="🤖 cntrl 🤖", roots=[]),
+        chats=[
+            codexo.Chat(id=str(i), name=t, cwd=tmp_path, updatedAt=0, status={})
+            for i, t in enumerate(
+                [
+                    "cntrl - main",
+                    "🤖 cntrl - browser 🤖",
+                    "cntrl (units)",
+                    "cntrl-other",
+                ]
+            )
+        ],
+        directory=tmp_path,
+        pyproject="🤖 A controller 🤖",
+        readme=None,
+        github=None,
+    )
+    renames: dict[str, str] = {}
+
+    def request(method: str, params: dict[str, str]) -> dict[str, object]:
+        assert method == "thread/name/set"
+        renames[params["threadId"]] = params["name"]
+        return {}
+
+    monkeypatch.setattr(codexo, "pinned_project_icons", lambda s: iter([info]))
+    monkeypatch.setattr(server, "request", request)
+    monkeypatch.setattr("builtins.input", lambda p: pytest.fail("Unexpected prompt"))
+    monkeypatch.setattr(
+        codexo,
+        "update_icon_files",
+        lambda *a: pytest.fail("Unexpected repository edit"),
+    )
+
+    codexo.fix_icons(server, dry_run=False)
+
+    assert renames["0"] == "🤖 cntrl 🤖 - main"
+    assert renames["1"] == "🤖 cntrl 🤖 - browser"
+    assert renames["2"] == "🤖 cntrl 🤖 (units)"
+    assert len(renames) == 3
 
 
 def test_list_by_recent_prints_each_chat_with_its_working_directory_and_utc_update_time(
