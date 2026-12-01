@@ -185,21 +185,23 @@ def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
 
 
 @pytest.mark.parametrize(
-    ("pyproject", "github", "prompts", "missing_icon"),
+    ("pyproject", "github", "prompts", "answers", "icon"),
     [
-        ("🧿 A writer 🧿", "🧿 A writer 🧿", [], False),
-        ("🧿 A writer 🧿", "🧿 A safer writer 🧿", ["Description"], False),
-        ("🧿 A writer 🧿", "🧷 A writer 🧷", ["Icon"], False),
-        ("A writer", "A safer writer", [], True),
+        ("🧿 A writer 🧿", "🧿 A writer 🧿", [], [], ""),
+        ("🧿 A writer 🧿", "🧿 A safer writer 🧿", ["Description"], ["1"], "🧿"),
+        ("🧿 A writer 🧿", "🧷 A writer 🧷", ["Icon"], ["1"], "🧿"),
+        ("A writer", "A writer", ["Icon"], ["🐶"], "🐶"),
+        ("A writer", "A safer writer", ["Description", "Icon"], ["1", "🐶"], "🐶"),
     ],
 )
-def test_icons_fix_prompts_only_for_conflicts_and_reports_missing_icons(
+def test_icons_fix_prompts_for_conflicts_and_accepts_new_icons(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     pyproject: str,
     github: str,
     prompts: list[str],
-    missing_icon: bool,
+    answers: list[str],
+    icon: str,
 ) -> None:
     info = codexo.ProjectIcons(
         project=codexo.AppProject(id="project", name="writer", roots=[]),
@@ -213,19 +215,15 @@ def test_icons_fix_prompts_only_for_conflicts_and_reports_missing_icons(
     monkeypatch.setattr(codexo, "pinned_project_icons", lambda s: iter([info]))
     monkeypatch.setattr(codexo, "app_server", lambda *a, **k: nullcontext(server))
     monkeypatch.setattr(sys, "argv", ["codexo", "icons", "fix", "-d"])
-    answers = iter(["1"] * len(prompts))
-    monkeypatch.setattr("builtins.input", lambda p: next(answers))
+    replies = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda p: next(replies))
 
     codexo.main()
 
     output = capsys.readouterr().out
     assert [p for p in ("Description", "Icon") if f"{p}:\n\n" in output] == prompts
-    if prompts:
-        assert "Codex project: writer -> 🧿 writer 🧿" in output
-    elif missing_icon:
-        assert "writer has no icon." in output
-        assert "  A writer\n" in output
-        assert "  A safer writer\n" in output
+    if icon:
+        assert f"Codex project: writer -> {icon} writer {icon}" in output
     else:
         assert output == ""
 

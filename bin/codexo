@@ -1103,14 +1103,17 @@ def choose_icon_value(label: str, choices: list[str]) -> str:
     print(f"{label}:\n")
     for index, choice in enumerate(choices, 1):
         print(f"{index}. {choice}")
+    prompt = "\nOr type your answer: " if choices else "Type your answer: "
     while True:
-        answer = input("\nOr type your answer: ").strip()
+        answer = input(prompt).strip()
         if re.fullmatch(r"[0-9]+", answer):
             if 1 <= (index := int(answer)) <= len(choices):
                 return choices[index - 1]
         elif answer and (label != "Icon" or len(answer.split()) == 1):
             return answer
-        print("Enter an option number or type a value.")
+        print(
+            "Enter an option number or type a value." if choices else "Enter a value."
+        )
 
 
 def fix_icons(server: AppServer, dry_run: bool) -> None:
@@ -1138,11 +1141,6 @@ def fix_icons(server: AppServer, dry_run: bool) -> None:
         if not descriptions:
             print(f"{name} has no description.")
             continue
-        if not icons:
-            print(f"{name} has no icon.")
-            for description in descriptions:
-                print(f"  {description}")
-            continue
         if len(descriptions) == len(icons) == 1:
             continue
         print(f"\n{name}")
@@ -1151,7 +1149,7 @@ def fix_icons(server: AppServer, dry_run: bool) -> None:
             if len(descriptions) > 1
             else descriptions[0]
         )
-        icon = choose_icon_value("Icon", icons) if len(icons) > 1 else icons[0]
+        icon = icons[0] if len(icons) == 1 else choose_icon_value("Icon", icons)
         description_text = f"{icon} {description} {icon}"
         if info.directory is not None:
             update_icon_files(

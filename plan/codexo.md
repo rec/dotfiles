@@ -77,8 +77,9 @@ single project root supplies the project.
 `codexo icons fix` offers numbered description and icon choices for each of
 those projects when there are multiple distinct values and accepts custom
 answers. A single value is selected automatically. Projects with one description
-and one icon are skipped. Projects missing either value are reported, along with
-any available descriptions, and skipped. It commits changed tracked metadata files
+and one icon are skipped. Projects with a description and no icon prompt for a
+new icon. Projects with no description are reported and skipped.
+The command commits changed tracked metadata files
 in the first available project root, updates the GitHub repository
 description with `gh`, and renames the project and its pinned chats through the
 bundled app-server over stdio. This command works independently of the desktop
