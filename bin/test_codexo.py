@@ -1,8 +1,9 @@
 import importlib.util
 import json
+import sqlite3
 import subprocess
 import sys
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from importlib.machinery import SourceFileLoader
 from io import StringIO
 from pathlib import Path
@@ -104,6 +105,7 @@ def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
     capsys: pytest.CaptureFixture[str],
     dry_run: str | None,
 ) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     readme = tmp_path / "README.md"
     readme.write_bytes("# 🧿 `middy`: A safer writer 🧿\r\n\r\nBody.\r\n".encode())
     pyproject = tmp_path / "pyproject.toml"
@@ -217,12 +219,14 @@ def test_icons_fix_applies_choices_and_preserves_chat_suffixes(
 def test_icons_fix_prompts_for_conflicts_and_accepts_new_icons(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     pyproject: str,
     github: str,
     prompts: list[str],
     answers: list[str],
     icon: str,
 ) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     info = codexo.ProjectIcons(
         project=codexo.AppProject(id="project", name="writer", roots=[]),
         chats=[],
@@ -286,12 +290,94 @@ def test_icons_fix_repairs_pinned_title_suffixes_without_prompting_again(
         lambda *a: pytest.fail("Unexpected repository edit"),
     )
 
-    codexo.fix_icons(server, dry_run=False)
+    codexo.fix_icons(server, tmp_path / "absent.sqlite", dry_run=False)
 
     assert renames["0"] == "🤖 cntrl 🤖 - main"
     assert renames["1"] == "🤖 cntrl 🤖 - browser"
     assert renames["2"] == "🤖 cntrl 🤖 (units)"
     assert len(renames) == 3
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "desktop_open"), [(True, True), (False, True), (False, False)]
+)
+def test_icons_fix_synchronizes_saved_desktop_labels_with_a_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool, desktop_open: bool
+) -> None:
+    home = tmp_path.resolve()
+    database = home / ".codex-global-state.sqlite"
+    projects = {
+        "desktop-writer": {
+            "id": "desktop-writer",
+            "name": "writer",
+            "rootPaths": ["/writer"],
+            "updatedAt": 42,
+        },
+        "other": {"id": "other", "name": "Other", "rootPaths": ["/other"]},
+    }
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "CREATE TABLE settings (scope TEXT, key TEXT, value TEXT, "
+            "PRIMARY KEY (scope, key))"
+        )
+        db.executemany(
+            "INSERT INTO settings VALUES ('global', ?, ?)",
+            [
+                ("local-projects", json.dumps(projects)),
+                (
+                    "app-server-project-id-by-legacy-project-id-by-host",
+                    json.dumps({f"local:{home}": {"desktop-writer": "server-writer"}}),
+                ),
+            ],
+        )
+
+    def require_closed() -> None:
+        assert not dry_run
+        if desktop_open:
+            raise RuntimeError("Quit Codex Desktop")
+
+    info = codexo.ProjectIcons(
+        project=codexo.AppProject(id="server-writer", name="🧿 writer 🧿", roots=[]),
+        chats=[],
+        directory=None,
+        pyproject="🧿 A writer 🧿",
+        readme=None,
+        github=None,
+    )
+    server = codexo.AppServer(StringIO(), StringIO())
+    monkeypatch.setattr(codexo, "pinned_project_icons", lambda s: iter([info]))
+    monkeypatch.setattr(codexo, "require_desktop_closed", require_closed)
+    monkeypatch.setattr("builtins.input", lambda p: pytest.fail("Unexpected prompt"))
+    if desktop_open and not dry_run:
+        with pytest.raises(RuntimeError, match="Quit Codex Desktop"):
+            codexo.fix_icons(server, database, dry_run=dry_run)
+    else:
+        codexo.fix_icons(server, database, dry_run=dry_run)
+
+    backups = list(home.glob(".codex-global-state.sqlite.backup-*.sqlite"))
+    with closing(sqlite3.connect(database)) as db:
+        actual = json.loads(
+            db.execute(
+                "SELECT value FROM settings WHERE key='local-projects'"
+            ).fetchone()[0]
+        )
+    if desktop_open:
+        assert actual == projects
+        assert backups == []
+    else:
+        (backup,) = backups
+        assert backup.stat().st_mode & 0o777 == 0o600
+        with closing(sqlite3.connect(backup)) as db:
+            original = json.loads(
+                db.execute(
+                    "SELECT value FROM settings WHERE key='local-projects'"
+                ).fetchone()[0]
+            )
+        assert original == projects
+        assert actual == {
+            **projects,
+            "desktop-writer": {**projects["desktop-writer"], "name": "🧿 writer 🧿"},
+        }
 
 
 def test_list_by_recent_prints_each_chat_with_its_working_directory_and_utc_update_time(

@@ -88,10 +88,13 @@ description with `gh`, and renames the project and its pinned chats through the
 bundled app-server over stdio. This command works independently of the desktop
 bridge. It wraps the leading project name in the icon, leaving suffixes such as
 `- main` and `(slight return)` at the end of the pinned chat title.
-Desktop can display a different project label from the saved app-server name,
-even after a restart.
+When a Desktop sidebar label needs updating, run `codexo icons fix` from an
+external terminal with Codex Desktop closed. The command matches names using
+Desktop's app-server project IDs, backs up the Desktop SQLite database, and
+updates the matched labels in one transaction. Reopen Desktop to see them.
 The file commits are local. Use `codexo icons fix --dry-run` or
-`codexo icons fix -d` to make the same choices and preview the writes.
+`codexo icons fix -d` to make the same choices and preview the writes, including
+while Desktop is open.
 
 ## Project and working directory
 
