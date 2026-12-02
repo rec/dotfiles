@@ -27,7 +27,9 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
 ) -> None:
     server = codexo.AppServer(StringIO(), StringIO())
     worktree = tmp_path / "linked worktree"
+    sibling = tmp_path / "sibling worktree"
     worktree.mkdir()
+    sibling.mkdir()
     (tmp_path / "README.md").write_text("# 🧿 `alpha`: A safer writer 🧿\n")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\ndescription = "🧿 A safer writer for files and streams 🧿"\n'
@@ -54,7 +56,11 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
         return {
             "data": [
                 {"id": "zeta", "name": "🐶 zeta 🐶", "roots": []},
-                {"id": "unused", "name": "unused", "roots": []},
+                {
+                    "id": "unused",
+                    "name": "unused",
+                    "roots": [{"path": str(sibling)}],
+                },
                 {
                     "id": "alpha",
                     "name": "🧿 alpha 🧿",
@@ -69,7 +75,9 @@ def test_icons_list_reports_five_sources_for_projects_with_pinned_chats(
         assert args == ["git", "worktree", "list", "--porcelain", "-z"]
         assert cwd == worktree.resolve()
         return subprocess.CompletedProcess(
-            args, 0, f"worktree {tmp_path}\0\0worktree {worktree}\0\0"
+            args,
+            0,
+            f"worktree {tmp_path}\0\0worktree {worktree}\0\0worktree {sibling}\0\0",
         )
 
     monkeypatch.setattr(codexo.subprocess, "run", run)

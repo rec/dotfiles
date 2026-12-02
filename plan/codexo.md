@@ -72,8 +72,9 @@ Each line shows the title, working directory, and last update time in UTC.
 README heading, Codex project name, and pinned chat titles as TOML. It includes
 projects with at least one pinned chat, alphabetized by undecorated project name.
 When a pinned chat has no project ID, its working directory can identify the
-project through a registered root or a linked Git worktree. The match must
-identify a single project.
+project through a registered root or a linked Git worktree. A registered main
+Git checkout takes precedence over sibling worktrees. The match must identify
+a single project.
 
 `codexo icons fix` offers numbered description and icon choices for each of
 those projects when there are multiple distinct values and accepts custom
@@ -87,6 +88,8 @@ description with `gh`, and renames the project and its pinned chats through the
 bundled app-server over stdio. This command works independently of the desktop
 bridge. It wraps the leading project name in the icon, leaving suffixes such as
 `- main` and `(slight return)` at the end of the pinned chat title.
+Desktop can display a different project label from the saved app-server name,
+even after a restart.
 The file commits are local. Use `codexo icons fix --dry-run` or
 `codexo icons fix -d` to make the same choices and preview the writes.
 

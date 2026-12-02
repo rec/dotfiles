@@ -1035,11 +1035,13 @@ def pinned_project_icons(server: AppServer) -> Iterator[ProjectIcons]:
             cwd = chat.cwd.resolve()
             matches = projects_by_root.get(cwd)
             if matches is None and cwd.is_dir():
-                matches = {
-                    p
-                    for r in git_worktree_roots(cwd)
-                    for p in projects_by_root.get(r, ())
-                }
+                worktrees = git_worktree_roots(cwd)
+                if (main_root := next(worktrees, None)) is not None:
+                    matches = projects_by_root.get(main_root)
+                    if matches is None:
+                        matches = {
+                            p for r in worktrees for p in projects_by_root.get(r, ())
+                        }
             if matches is None or len(matches) != 1:
                 continue
             (project_id,) = matches
