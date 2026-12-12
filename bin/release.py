@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Literal, cast
 
 import tyro
@@ -33,8 +34,8 @@ def main() -> int:
     part = command.part
     os.environ.pop("VIRTUAL_ENV", None)
 
-    if git_output("status", "--porcelain"):
-        sys.exit("release requires a clean working tree")
+    if tracked_changes():
+        sys.exit("release requires a clean tracked working tree")
 
     branch = git_output("branch", "--show-current")
     if branch != "main":
@@ -81,8 +82,8 @@ def main() -> int:
     run_pyupgrade(find_paths, python_version)
     run("git", "diff", "--check")
 
-    if git_output("status", "--porcelain"):
-        sys.exit("release verification changed the working tree")
+    if tracked_changes():
+        sys.exit("release verification changed tracked files")
 
     build_project(project_name, app_name, dependencies)
 
@@ -117,7 +118,7 @@ def main() -> int:
     )
     clean_dist()
     if command.publish:
-        run("uv", "build")
+        build_distributions(tag)
         run("uv", "publish")
     return 0
 
@@ -227,6 +228,24 @@ def clean_dist() -> None:
             path.unlink()
 
 
+def build_distributions(tag: str) -> None:
+    with TemporaryDirectory() as directory:
+        source = Path(directory) / "source"
+        run(
+            "git",
+            "clone",
+            "--quiet",
+            "--shared",
+            "--single-branch",
+            "--branch",
+            tag,
+            "--",
+            str(Path.cwd()),
+            str(source),
+        )
+        run("uv", "build", str(source), "--out-dir", str(Path("dist").resolve()))
+
+
 def build_project(project_name: str, app_name: str, dependencies: set[str]) -> None:
     repo_root = Path.cwd()
     entrypoint = repo_root / "install" / "pyinstaller_entrypoint.py"
@@ -323,6 +342,10 @@ def git_output(*args: str) -> str:
     return command_output("git", *args)
 
 
+def tracked_changes() -> str:
+    return git_output("status", "--porcelain", "--untracked-files=no")
+
+
 def command_output(*args: str) -> str:
     result = subprocess.run(args, text=True, capture_output=True)
     if result.returncode:
@@ -344,7 +367,7 @@ def run(*args: str) -> None:
 
 def run_linter(*args: str) -> None:
     result = subprocess.run(args)
-    if changes := git_output("status", "--porcelain"):
+    if changes := tracked_changes():
         sys.exit(
             f"{args[2]} changed the working tree; review and commit the changes, "
             f"then rerun the release:\n{changes}"

@@ -86,10 +86,13 @@ class ReleaseTest(unittest.TestCase):
                     ),
                     mock.patch.object(
                         release, "git_output", return_value=" M library/live.py"
-                    ),
+                    ) as git_output,
                     self.assertRaises(SystemExit) as stopped,
                 ):
                     release.run_linter("uv", "run", tool)
+                    git_output.assert_called_once_with(
+                        "status", "--porcelain", "--untracked-files=no"
+                    )
                 self.assertEqual(
                     str(stopped.exception),
                     f"{tool} changed the working tree; review and commit the changes, "
@@ -214,6 +217,7 @@ class ReleaseTest(unittest.TestCase):
             mock.patch.object(release, "build_project"),
             mock.patch.object(release, "run_pyupgrade"),
             mock.patch.object(release, "clean_dist") as clean_dist,
+            mock.patch.object(release, "build_distributions") as build_distributions,
             mock.patch.object(release, "run") as run,
             mock.patch.object(release, "run_linter") as run_linter,
             mock.patch.object(
@@ -223,6 +227,7 @@ class ReleaseTest(unittest.TestCase):
             calls = mock.Mock()
             calls.attach_mock(run, "run")
             calls.attach_mock(clean_dist, "clean_dist")
+            calls.attach_mock(build_distributions, "build_distributions")
             release.main()
             self.assertNotIn("VIRTUAL_ENV", release.os.environ)
 
@@ -257,7 +262,7 @@ class ReleaseTest(unittest.TestCase):
                 calls.mock_calls[-3:],
                 [
                     mock.call.clean_dist(),
-                    mock.call.run("uv", "build"),
+                    mock.call.build_distributions("v1.2.3"),
                     mock.call.run("uv", "publish"),
                 ],
             )
