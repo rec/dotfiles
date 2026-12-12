@@ -1,7 +1,7 @@
 # Checks across the unusual suspects
 
-Put a small set of result types and one assessment function
-in `reccy.checks`. Start with recs, streamO and showCo. Keep the actual checks
+`reccy.checks` lets operations share observations.
+Start with recs, streamO and showCo. Keep the actual checks
 as ordinary functions in the applications that know how to perform them.
 
 The useful common question is **“Do we have enough evidence to proceed with
@@ -9,7 +9,7 @@ this operation?”** Preflight asks it before a show. A monitor asks it again
 during a show. A restore asks it about a particular copy of the files.
 The operation determines what is required and how fresh the evidence must be.
 
-[Findings](#three-cases-that-determine-the-design) · [Project inventory](#project-inventory) · [Proposed API](#proposed-reccychecks-api) · [Examples](#worked-examples) · [Adoption](#adoption-and-verification)
+[Findings](#three-cases-that-determine-the-design) · [Project inventory](#project-inventory) · [API](#reccychecks-api) · [Examples](#worked-examples) · [Adoption](#adoption-and-verification)
 
 ## Three cases that determine the design
 
@@ -86,7 +86,7 @@ No applications, probes, devices or live services were run.
 | 🧚 lyte | [Interactive verification](https://github.com/rec/lyte/blob/fdb2fa155cd1148468a4590ca52014b6cdcccccc/lyte/output_diagnostics.py#L126) sends real output. [Operator responses](https://github.com/rec/lyte/blob/fdb2fa155cd1148468a4590ca52014b6cdcccccc/lyte/output_diagnostics.py#L456) can be yes, no or unanswered. | A shown demo with no answer is unknown. Preserve operator confirmation separately from packet transmission. |
 | 🐶 middy | [MonitorReport](https://github.com/rec/middy/blob/a184f4aef7daf22b7089f2af9ea84eb40462c7c2/crates/middy/src/inspection.rs#L507) distinguishes filtered messages, diagnostics, transport drops and interruption. | Evaluate changes in counters over a known interval. Silence alone cannot show that a port failed. Keep the Rust data model. |
 | 🟥 reccy | [Service status](https://github.com/rec/reccy/blob/2ff5f1aae7034dc1834b41568adf1f979d07fa0e/reccy/services/models.py#L122) has nullable running state. [Package verification](https://github.com/rec/reccy/blob/2ff5f1aae7034dc1834b41568adf1f979d07fa0e/reccy/runtime/asset_sets.py#L106) aggregates labelled failures. | Provide the assessment API and reuse these sources. Keep typed exceptions and member identities available to recovery code. |
-| 🎙 recs | [Project inspection](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/runtime/readiness.py#L52), [daemon preflight](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/daemon/preflight.py#L24) and [recording verification](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/recording/session_record_check.py#L31) have different outputs. | Share assessments across three operations. A sealed session can still have unresolved audio placement. |
+| 🎙 recs | [Project inspection](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/runtime/readiness.py#L52), [daemon preflight](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/daemon/preflight.py#L24) and [recording verification](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/recording/session_record_check.py#L31) have different outputs. | Reuse observations across three operations. A sealed session can still have unresolved audio placement. |
 | 🍃 safaz | [Compile and export results](https://github.com/rec/safaz/blob/b9ab813a18e137ca4b275cad45de3368dddd130d/safaz/model.py#L37) retain unsupported features and locations. | Distinguish incomplete conversion from absence of a usable instrument. Preserve the opcode locations for repair. |
 | 🎪 showCo | [Readiness](https://github.com/rec/showco/blob/4b3dfed03b16a8358788ac75d5e74a81c1bb7710/showco/runtime/readiness.py#L6) combines snapshots and enabled services. [Incidents](https://github.com/rec/showco/blob/4b3dfed03b16a8358788ac75d5e74a81c1bb7710/showco/runtime/incidents.py#L43) retain transitions and acknowledgements. | Own show requirements, freshness and operator action. Keep fault history outside a one-shot report. |
 | 🖼️ slyde | [Check and probe commands](https://github.com/rec/slyde/blob/e67fb76b4318308e8826368ace1e2468244494d8/slyde/cli.py#L26) distinguish local validation, [decoder exercise](https://github.com/rec/slyde/blob/e67fb76b4318308e8826368ace1e2468244494d8/slyde/probe.py#L26) and [audio output](https://github.com/rec/slyde/blob/e67fb76b4318308e8826368ace1e2468244494d8/slyde/probe.py#L129). | A score check can run without a window. An output test requires deliberate playback. |
@@ -108,75 +108,23 @@ rather than as a direct Python runtime requirement. Keep those libraries
 and the native Rust implementations independent. For example, lyte can turn
 a tinkly scan into a check without adding any import to tinkly.
 
-## Proposed `reccy.checks` API
+## `reccy.checks` API
 
-Start with one Python module. A check is an ordinary function with typed
-arguments owned by the provider. It answers a specific question. A result
-records its answer. A requirement names an answer the caller expects, with
-a policy for proceeding. A report evaluates one operation against one
-snapshot. No registry, base class, scheduler or prescribed probe signature
-is needed.
+A check is an ordinary function in the application. The
+[shared module](https://github.com/rec/reccy/blob/56b5cf8ad4922d197fe160e9ee9522126c72a8e5/reccy/checks.py)
+defines three types.
 
-### Public surface
-
-Proposed signatures and fields, shown as a Python interface sketch. There is
-no implementation in this change.
-
-```python
-from enum import StrEnum, auto
-
-from pydantic import BaseModel, Field
-
-
-class Outcome(StrEnum):
-    passed = auto()
-    failed = auto()
-    unknown = auto()
-    skipped = auto()
-
-
-class Decision(StrEnum):
-    ready = auto()
-    warning = auto()
-    blocked = auto()
-
-
-class Result(BaseModel, frozen=True, extra="forbid"):
-    key: str = Field(min_length=1)
-    outcome: Outcome
-    detail: str = Field(min_length=1)
-
-
-class Requirement(BaseModel, frozen=True, extra="forbid"):
-    key: str = Field(min_length=1)
-    required: bool = Field(strict=True)
-
-
-class Assessment(BaseModel, frozen=True, extra="forbid"):
-    requirement: Requirement
-    result: Result
-
-    @property
-    def decision(self) -> Decision: ...
-
-
-class Report(BaseModel, frozen=True, extra="forbid"):
-    assessments: list[Assessment] = Field(min_length=1)
-
-    @property
-    def decision(self) -> Decision: ...
-
-
-def assess(
-    requirements: list[Requirement], results: list[Result]
-) -> Report: ...
-```
+| Type | What it tells you |
+|---|---|
+| `Outcome` | Whether the condition passed, failed, remains unknown or was skipped. |
+| `Result(key=..., outcome=..., detail=...)` | What one check found and why. |
+| `Report(results=..., required=...)` | Whether one operation can proceed with these results. |
 
 Name a key after a **positive proposition**, such as
 `recs.capture.main.online` or `streamo.forwarding.unmuted`. Use a stable
 configured identity for repeated subjects. Never use a display label,
 changing PortAudio index or a message as the join key. Keys are local to
-one assessment. A host combining two runs must keep them separate, even
+one report. A host combining two runs must keep them separate, even
 when they use identical keys.
 
 Keep measured values in their existing typed objects. For example, cntrl
@@ -194,37 +142,29 @@ a second unit system in reccy.
 | `unknown` | Evidence is absent, stale, invalid or inconclusive | Blocked | Warning |
 | `skipped` | The applicable check was deliberately left unperformed | Blocked | Warning |
 
-A warning is a consequence of this operation's policy. A blocked report
-can therefore say exactly which facts
-are negative and which still need verification.
+`report.failures` contains every required result that did not pass.
+`report.warnings` contains every other result that did not pass.
+`report.ok` is true when there are no failures. A blocked report can
+still carry warnings.
 
-1. Select the requirements for the operation **before** collecting results.
-   For a disabled feature omit its requirements. Never drop a required
-   device because discovery did not return it.
-2. Reject an empty requirements list or duplicate keys on either side with
-   `ValueError`. Duplicates usually mean two devices have been conflated.
-   Extra results with distinct keys are allowed so a single snapshot can
-   serve multiple operations. They do not appear in the report.
-3. Walk in requirement order. For an absent key supply an `unknown` result
-   with the same key and detail `No result supplied`. Never silently discard
-   an expected check. Keep an explicit skipped result and its reason.
-4. An assessment must validate that both keys match. A report must reject
-   repeated assessment keys, including on direct model validation.
-   Compute the overall decision by precedence, blocked before warning
-   before ready. Never sort enum strings to infer severity.
-5. The proposed properties are derived, without redundant serialized flags.
-   Pydantic JSON round trips must preserve the evidence and recompute the
-   decision. Frozen models with list fields are only shallowly frozen.
-   Build a fresh assessment list and treat published reports as snapshots.
-6. Keep unexpected exceptions visible. The host converts expected failures
-   at the boundary where it understands them. A timeout inspecting a
-   microphone makes its presence unknown. A timeout directly measuring
-   “responded within two seconds” fails that specific requirement.
+1. Choose `required` keys from the operation's configuration before
+   collecting results. Deriving them from discovery hides missing devices.
+2. Supply only relevant results. Every supplied key outside `required`
+   is advisory. To draw attention to a missing advisory check, supply an
+   explicit `unknown` result. An omitted advisory check leaves no trace.
+3. Results retain input order. For each missing required key the report
+   appends an `unknown` result with detail `No result supplied`, in the
+   order of `required`. The caller's list stays unchanged.
+4. Either list may be empty. An advisory inspection uses `required=[]`.
+   Both lists empty, repeated keys within either list, empty keys and
+   empty details are validation errors.
+5. JSON stores only `results` and `required`. The three properties are
+   derived. Treat the lists as snapshots because freezing a Pydantic
+   model leaves its lists mutable.
 
-This API deliberately has no independent `ok` switch. A caller that allows
-warnings proceeds when `report.decision != Decision.blocked`. A stricter
-operation should declare the relevant checks required. Existing command
-exit codes and protocols retain their documented meanings.
+The host interprets expected errors and lets unexpected exceptions propagate.
+A timeout inspecting a microphone leaves its presence unknown. A timeout
+measuring “responded within two seconds” fails that condition.
 
 ## Worked examples
 
@@ -236,7 +176,8 @@ passes the inspected mute flag to a pure function. Here `None` means the
 inspection could not establish the mute state.
 
 ```python
-from reccy.checks import Outcome, Requirement, Result, assess
+from reccy.checks import Outcome, Report, Result
+
 
 def check_unmuted(muted: bool | None) -> Result:
     key = "streamo.forwarding.unmuted"
@@ -251,14 +192,13 @@ def check_unmuted(muted: bool | None) -> Result:
 
 key = "streamo.forwarding.unmuted"
 snapshot = [check_unmuted(True)]
-inspection = assess([Requirement(key=key, required=False)], snapshot)
-recovery = assess([Requirement(key=key, required=True)], snapshot)
+inspection = Report(results=snapshot, required=[])
+recovery = Report(results=snapshot, required=[key])
+
+assert inspection.ok and inspection.warnings == snapshot
+assert not recovery.ok and recovery.failures == snapshot
 ```
 
-The key in each requirement comes from the operation's expected inputs.
-Deriving it from the returned results would hide missing checks.
-For this one requirement, `inspection.decision` is `warning` and
-`recovery.decision` is `blocked`.
 No second RPC, hardware probe or string parsing occurs. An unavailable
 snapshot would produce `unknown`, leaving the operator with a different
 remedy.
@@ -268,7 +208,7 @@ remedy.
 This illustrative report uses one configured recorder, a stereo forwarding
 pair, an optional lighting installation and a broadcast provider.
 
-| Proposition | Evidence | Required | Decision |
+| Proposition | Evidence | Required | Effect |
 |---|---|---|---|
 | Recorder service running | Passed, current daemon instance observed | Yes | Ready |
 | Selected mixer online | Unknown, discovery worker restarting | Yes | Blocked |
@@ -277,7 +217,7 @@ pair, an optional lighting installation and a broadcast provider.
 | Provider health query succeeded | Skipped, remote probe not requested | No | Warning |
 
 ShowCo should lead with the unavailable mixer evidence and the muted pair.
-For a recording-only show it would omit the two broadcast requirements.
+For a recording-only show it would omit both broadcast checks from both lists.
 When discovery recovers, only evidence from the current worker and selected
 device should clear the mixer problem. A previous successful scan cannot do so.
 
@@ -291,7 +231,7 @@ digest mismatch is a failure even at the same byte length.
 that distinction.
 
 An external live input can be acceptable for preserving a captured show
-and block self-contained replay. Keep the two assessments separate.
+and block self-contained replay. Keep the two reports separate.
 [Recs verification](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/recording/session_record_check.py#L31) supplies
 session-specific evidence. [Reccy verification](https://github.com/rec/reccy/blob/2ff5f1aae7034dc1834b41568adf1f979d07fa0e/reccy/runtime/asset_sets.py#L106)
 supplies member integrity. Neither proves reproducibility on its own.
@@ -300,13 +240,13 @@ supplies member integrity. Neither proves reproducibility on its own.
 
 | Cost or effect | Examples | Owner's rule |
 |---|---|---|
-| Inspect existing state | ShowCo service snapshots, dvice generations, middy counters | Read once per assessment. Keep the original timestamp and instance. |
+| Inspect existing state | ShowCo service snapshots, dvice generations, middy counters | Read once per snapshot. Keep the original timestamp and instance. |
 | Read or compute | Score validation, media decoding, hashing, graph preparation | Schedule outside audio callbacks. Reuse an already prepared result for the same inputs. |
 | Touch local storage | Recs writeability test, streamO temporary storage test | Declare that the check creates a temporary file. Keep it out of passive status polling. |
 | Contact another system | Tinkly discovery, baccy destination probes, provider health | Use the host's explicit controls and deadlines. StreamO's [remote option](https://github.com/rec/streamo/blob/fdaed4f03da36a8b6f480b03b847e6a419756edf/streamo/preflight.py#L48) may refresh credentials. |
 | Exercise hardware or request human judgement | Open an input, play a diagnostic tone, send lighting patterns | Require deliberate invocation. Never escalate automatically from inspection to an active test. |
 
-**Freshness.** Assessments refer to one host-selected snapshot. If the device
+**Freshness.** Reports refer to one host-selected snapshot. If the device
 generation, daemon token, score digest, target or relevant configuration
 changes, discard affected evidence. The host chooses a useful age limit and
 uses a monotonic clock for local deadlines. Recheck critical conditions at
@@ -336,10 +276,11 @@ two consumers need the same presentation.
 
 ## Adoption and verification
 
-1. **Prove the policy with recs and streamO.** Implement the proposed module
-   in reccy with table-driven tests covering the eight cells above, missing
-   and extra results, duplicate and mismatched keys, empty requirements,
-   stable order and JSON round trips. Test the malformed recs list alongside
+The [reccy tests](https://github.com/rec/reccy/blob/56b5cf8ad4922d197fe160e9ee9522126c72a8e5/test/test_checks.py)
+cover all eight combinations above, missing results, duplicates, empty
+reports, ordering and JSON round trips. Host adoption remains proposed.
+
+1. **Check the recs snapshot boundary.** Test the malformed recs list alongside
    the [offline-device case](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/test/daemon/test_preflight.py#L67).
 2. **Preserve each command's contract.** Keep recs project inspection and
    daemon preflight separate. Check [warning and failure behaviour](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/test/runtime/test_readiness.py#L28).
@@ -348,7 +289,7 @@ two consumers need the same presentation.
    and [no subscription during inspection](https://github.com/rec/streamo/blob/fdaed4f03da36a8b6f480b03b847e6a419756edf/test/test_recs_input.py#L202).
    Generate old and new views from the same observation at the source.
 3. **Use showCo as the first cross-project consumer.** Compare existing
-   [readiness results](https://github.com/rec/showco/blob/4b3dfed03b16a8358788ac75d5e74a81c1bb7710/test/test_readiness.py#L9) with assessments
+   [readiness results](https://github.com/rec/showco/blob/4b3dfed03b16a8358788ac75d5e74a81c1bb7710/test/test_readiness.py#L9) with reports
    for disabled services, missing snapshots, muted forwarding, a replaced
    daemon and a stale device generation. Confirm the inspection is performed
    once. Preserve the stricter recovery gate and its operator messages.
@@ -361,8 +302,3 @@ two consumers need the same presentation.
    and preserve their existing decisions without copying a probe. Leave
    internal validators, rendering loops and standalone diagnostics alone
    where there is no second consumer.
-
-### Additional work beyond the prompt
-
-None. This document proposes an API and identifies a recs defect.
-Implementation and changes to existing commands are separate work.
