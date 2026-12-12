@@ -37,12 +37,34 @@ Review incident text and local filenames before sharing a report.
   retains at most 100 incidents. The report cannot infer events outside it.
   Broadcast delivery requires an actual aired entry.
 
-To reproduce the [example](../bin/timeline_example.py) from sibling checkouts
-of dotfiles, showCo and uFor, run
+## Read a restored show
+
+Run `uv build --wheel` in baccy, uFor and reccy first. From dotfiles,
+use the built wheels with showCo. Substitute your wheel filenames if
+the versions have changed.
 
 ```sh
-uv run --project ../showco --no-sync \
-  python -m pytest -q bin/timeline_example.py
+uv run --project ../showco --frozen --no-editable \
+  --with ../baccy/dist/baccy-0.2.0-py3-none-any.whl \
+  --with ../ufor/dist/ufor-0.3.1-py3-none-any.whl \
+  --with ../reccy/dist/reccy-0.2.2-py3-none-any.whl \
+  bin/suspects_timeline.py --archive restored
+```
+
+The reader calls baccy verification before using any host files. A
+changed payload stops the report. Incomplete inputs are listed beside
+the available evidence. A measured slyde `unix_ns` anchor maps elapsed
+ticks to nanoseconds since the Unix epoch. Other session clocks retain
+their own coordinates. Without an anchor the events stay in local order.
+The system clock measurement does not establish synchronization between
+computers.
+
+To reproduce the [example](../bin/timeline_example.py) from sibling checkouts
+of dotfiles, showCo, slyde, baccy and recs, run
+
+```sh
+uv run --project ../showco --frozen --no-editable --with simpleeval \
+  python -m pytest -q -o "pythonpath=../slyde ../baccy ../recs ../showco" bin/timeline_example.py
 ```
 
 See also the [archive study](suspects-performance-package.md) and

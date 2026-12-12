@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 from pathlib import Path
 
 import tyro
@@ -11,11 +12,14 @@ from showco.deployment.report_scan import safe_message
 from showco.runtime.incidents import IncidentHistory
 from ufor.broadcast import BroadcastScore
 from ufor.codec import parse_score
+from ufor.contribution import PlaybackSegment
 from ufor.observations import Observation, PlaybackObservation, validate_order
 from ufor.time import Timebase
 
 
 class Timeline(BaseModel, frozen=True):
+    archive: Path | None = None
+    """Verify and read a baccy archive or restored directory."""
     journals: list[Path] = Field(default_factory=list)
     """Recs session journals, in continuation order."""
     incidents: Path | None = None
@@ -37,13 +41,43 @@ def main() -> None:
 def report(inputs: Timeline) -> str:
     wall: list[tuple[datetime, str]] = []
     local: list[str] = []
-    if inputs.incidents:
-        history = IncidentHistory.model_validate_json(inputs.incidents.read_bytes())
+    journals = list(inputs.journals)
+    histories = [inputs.incidents] if inputs.incidents else []
+    if inputs.archive:
+        from baccy.archive import verify
+
+        inventory = verify(inputs.archive)
+        for number, host in enumerate(inventory.hosts, 1):
+            root = inputs.archive / str(number)
+            contribution = host.contribution
+            for issue in host.partial + host.missing + host.external:
+                local.append(f"{contribution.host} incomplete: {safe_message(issue)}")
+            if contribution.host == "recs":
+                for filename in host.files:
+                    if Path(filename).name == "session-record.jsonl" and not any(
+                        p.startswith(f"{filename}: unsupported") for p in host.partial
+                    ):
+                        journals.append(root / filename)
+            for entry in contribution.files:
+                if entry.role != "observation" or entry.path not in host.files:
+                    continue
+                path = root / entry.path
+                if contribution.host == "showco":
+                    histories.append(path)
+                elif contribution.host == "slyde":
+                    run = read_slides(path)
+                    dropped_slides(run, local)
+                    if not contribution.playback:
+                        native_slides(run, wall, local, None)
+            for segment in contribution.playback:
+                playback(contribution.host, segment, wall, local)
+    for history_path in histories:
+        history = IncidentHistory.model_validate_json(history_path.read_bytes())
         for incident in reversed(history.incidents):
             wall.append(
                 (utc(incident.timestamp), f"showCo {safe_message(incident.message)}")
             )
-    for number, path in enumerate(inputs.journals, 1):
+    for number, path in enumerate(journals, 1):
         entries, errors = session_record.read_entries(path)
         source = f"recs[{number}]"
         local.extend(f"{source} incomplete: {safe_message(e)}" for e in errors)
@@ -82,20 +116,9 @@ def report(inputs: Timeline) -> str:
                 (utc(datetime.fromisoformat(stamp)), f"{source} {safe_message(detail)}")
             )
     if inputs.slides:
-        run = json.loads(inputs.slides.read_bytes())
-        if run["format"] != "slyde-run" or run["version"] != 1:
-            raise ValueError("Expected a version 1 slyde run report")
-        clock = Timebase.model_validate(run["timebase"])
-        events = [
-            PlaybackObservation.model_validate(e, extra="ignore")
-            for e in run["observations"]
-        ]
-        validate_order(events, "slyde")
-        for event in events:
-            detail = f"slyde {event.action} playback={event.playback_tick}"
-            record_tick(wall, local, inputs.slides_zero, clock, event, detail)
-        if run["dropped_observations"]:
-            local.append(f"slyde dropped {run['dropped_observations']} observations")
+        run = read_slides(inputs.slides)
+        native_slides(run, wall, local, inputs.slides_zero)
+        dropped_slides(run, local)
     if inputs.broadcast:
         score = (
             BroadcastScore.model_validate_json(inputs.broadcast.read_bytes())
@@ -121,6 +144,70 @@ def report(inputs: Timeline) -> str:
     if local:
         lines.extend(["", "Native positions and evidence", *local])
     return "\n".join(lines)
+
+
+def read_slides(path: Path) -> dict[str, object]:
+    run = json.loads(path.read_bytes())
+    if run["format"] != "slyde-run" or run["version"] != 1:
+        raise ValueError("Expected a version 1 slyde run report")
+    return run
+
+
+def dropped_slides(run: dict[str, object], local: list[str]) -> None:
+    if dropped := run["dropped_observations"]:
+        local.append(f"slyde dropped {dropped} observations")
+
+
+def native_slides(
+    run: dict[str, object],
+    wall: list[tuple[datetime, str]],
+    local: list[str],
+    zero: str | None,
+) -> None:
+    clock = Timebase.model_validate(run["timebase"])
+    observations = run["observations"]
+    if not isinstance(observations, list):
+        raise ValueError("Expected a list of slide observations")
+    events = [
+        PlaybackObservation.model_validate(e, extra="ignore") for e in observations
+    ]
+    validate_order(events, "slyde")
+    for event in events:
+        detail = f"slyde {event.action} playback={event.playback_tick}"
+        record_tick(wall, local, zero, clock, event, detail)
+
+
+def playback(
+    host: str,
+    segment: PlaybackSegment,
+    wall: list[tuple[datetime, str]],
+    local: list[str],
+) -> None:
+    positions = segment.session_ticks()
+    session = segment.session_timebase
+    if segment.anchor and session:
+        local.append(
+            f"{host} segment {segment.anchor.segment}: {session.name}, "
+            f"uncertainty ticks {segment.anchor.uncertainty_ticks}"
+        )
+    for index, event in enumerate(segment.events):
+        text = (
+            f"{host} {safe_message(event.action)} playback={event.playback_tick} "
+            f"{segment.timebase.name}@{event.tick} ordinal={event.ordinal}"
+        )
+        if positions is None or session is None:
+            local.append(text)
+        elif (
+            session.name == "unix_ns"
+            and session.rate.numerator == 1_000_000_000
+            and session.rate.denominator == 1
+        ):
+            stamp = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(
+                microseconds=round(Fraction(positions[index], 1000))
+            )
+            wall.append((stamp, text))
+        else:
+            local.append(f"{text} {session.name}@{positions[index]}")
 
 
 def utc(stamp: datetime) -> datetime:
