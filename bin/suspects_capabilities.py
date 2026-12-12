@@ -29,6 +29,7 @@ def capabilities(
         "See the [revision table](suspects-dependencies.md"
         "#snapshot-and-affected-consumers) for the local origin/main snapshots.",
         "",
+        *examples(),
         "## Score consumers",
         "",
         "Each link shows one example. Author means a constructor call.",
@@ -53,6 +54,28 @@ def capabilities(
         )
     )
     return "\n".join(lines) + "\n"
+
+
+def examples() -> list[str]:
+    lines = [
+        "## Checked examples",
+        "",
+        "These runs used the revisions below. Regenerating the source tables",
+        "does not rerun them. See [the commands](suspects-conformance.md) to",
+        "repeat a check and record the revisions printed by pytest.",
+        "",
+        "| Source reference | Passing example | Tested revisions | Known limitation |",
+        "|---|---|---|---|",
+    ]
+    for name, project, path, test, revisions, limit in EXAMPLES:
+        head = revisions[project]
+        pins = ", ".join(f"{p} `{r}`" for p, r in revisions.items())
+        source = f"https://github.com/rec/{project}/blob/{head}/{project}/{path}"
+        lines.append(
+            f"| [{project}/{path}]({source}) | [{name}](../conformance/{test}.py)"
+            f" | {pins} | {limit} |"
+        )
+    return [*lines, ""]
 
 
 def variants(tree: ast.Module, name: str) -> list[str]:
@@ -287,3 +310,55 @@ OPERATIONS = {
     "Export": ("export", "write", "save", "encode", "dump"),
     "Other": (),
 }
+
+RENDER = {
+    "cntrl": "72d2da03",
+    "safaz": "aa3b9c2f",
+    "middy": "145a4808",
+    "enge": "eb72a28",
+    "envelfo": "1395d15a",
+    "ufor": "df97aa73",
+    "baccy": "890aa66c",
+    "reccy": "7aef624a",
+}
+
+EXAMPLES = [
+    (
+        "Fifth, transposition and register limits",
+        "arpeg",
+        "ports.py",
+        "tuning",
+        {
+            "tuney": "7ff601c3",
+            "arpeg": "c7b94fe0",
+            "middy": "145a4808",
+            "ufor": "71db4e42",
+            "reccy": "7aef624a",
+        },
+        "Two periods and a single upper boundary. No hardware tuning.",
+    ),
+    (
+        "SFZ warning, overlapping attacks and oldest release",
+        "safaz",
+        "model.py",
+        "controller",
+        RENDER,
+        "One synthetic region. The ignored opcode makes the import incomplete.",
+    ),
+    (
+        "Modulated gain across release",
+        "enge",
+        "effects.py",
+        "controller",
+        RENDER,
+        "One modulation route. Other processors may retain different state.",
+    ),
+    (
+        "Archived render and delivery measurements",
+        "enge",
+        "delivery.py",
+        "controller",
+        RENDER,
+        "Peak and loudness alone cannot establish waveform equality.",
+    ),
+]

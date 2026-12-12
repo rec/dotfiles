@@ -4,7 +4,19 @@ from pathlib import Path
 import pytest
 import suspects
 from suspects import Dependency, api_changes, local_checkout, read_locks
-from suspects_capabilities import references, rust_arms
+from suspects_capabilities import examples, references, rust_arms
+
+
+def test_checked_examples_link_to_tests_and_pin_the_source() -> None:
+    root = Path(__file__).resolve().parents[1]
+    rows = [r for r in examples() if r.startswith("| [")]
+    assert rows
+    for row in rows:
+        _, source, example, revisions, limit, _ = row.split("|")
+        path = example.split("](")[1].split(")")[0]
+        assert (root / "md" / path).is_file()
+        assert source.split("/blob/")[1].split("/")[0] in revisions
+        assert limit.strip()
 
 
 def test_grouped_native_dispatch_excludes_nested_matches() -> None:
