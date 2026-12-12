@@ -1,6 +1,9 @@
 import ast
+from pathlib import Path
 
-from suspects import read_locks
+import pytest
+import suspects
+from suspects import Dependency, api_changes, local_checkout, read_locks
 from suspects_capabilities import references, rust_arms
 
 
@@ -80,3 +83,49 @@ def test_development_only_project_excludes_itself_and_unrelated_packages() -> No
     """
     (edge,) = read_locks("tinkly", manifest, uv, "")
     assert edge.scope == "Python dev"
+
+
+def test_new_module_new_symbol_removal_and_reexport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = {
+        "locked": {"reccy/old.py": "def removed(): pass"},
+        "main": {
+            "reccy/checks.py": "class Report: pass",
+            "reccy/__init__.py": "from .checks import Report",
+        },
+        "consumer": {
+            "ufor/library.py": (
+                "from reccy import checks, Report\n"
+                "from reccy.checks import Report\n"
+                "from reccy.old import removed\n"
+            )
+        },
+    }
+    monkeypatch.setattr(suspects, "sources", lambda repo, revision: sources[revision])
+    monkeypatch.setattr(suspects, "compare", lambda *args: "1 behind")
+    changes = api_changes(
+        tmp_path,
+        {"ufor": "consumer", "reccy": "main"},
+        Dependency(
+            consumer="ufor", provider="reccy", scope="Python runtime", revision="locked"
+        ),
+    )
+    assert len(changes) == 4
+    assert "reccy.checks` (absent from locked" in changes[0]
+    assert "unresolved re-export" in changes[1]
+    assert "reccy.checks.Report` (absent from locked" in changes[2]
+    assert "definition removed" in changes[3]
+
+
+def test_local_source_reports_uncommitted_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert "unknown" in local_checkout(tmp_path)
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(
+        suspects,
+        "git",
+        lambda repo, cmd, arg: "123456789" if cmd == "rev-parse" else " M file",
+    )
+    assert local_checkout(tmp_path) == "local 12345678, dirty"

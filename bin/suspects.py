@@ -2,13 +2,13 @@
 
 import ast
 import subprocess
+import tomllib
 from functools import cache
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
-import tomllib
 import tyro
 from packaging.requirements import Requirement
 from pydantic import BaseModel
@@ -86,6 +86,18 @@ def read_locks(name: str, manifest: str, uv: str, cargo: str) -> list[Dependency
     return result
 
 
+def local_checkout(path: Path) -> str:
+    """Identify a local source without mistaking a parent repo for the package."""
+    if not (path / ".git").exists():
+        return "local path, revision unknown"
+    try:
+        revision = git(path, "rev-parse", "HEAD").strip()
+        dirty = git(path, "status", "--porcelain")
+    except (OSError, subprocess.CalledProcessError):
+        return "local path, revision unknown"
+    return f"local {revision[:8]}, {'dirty' if dirty else 'clean'}"
+
+
 def dependencies(root: Path, heads: dict[str, str]) -> str:
     lines = [
         "# The unusual suspects: dependency and compatibility report",
@@ -115,9 +127,11 @@ def dependencies(root: Path, heads: dict[str, str]) -> str:
     for edge in sorted(edges, key=lambda e: (e.consumer, e.provider, e.scope)):
         current = heads[edge.provider]
         locked = edge.revision
-        comparison = "local path" if edge.location.startswith(".") else "registry"
+        comparison = "registry"
         if locked:
             comparison = compare(root / edge.provider, locked, current)
+        elif edge.location.startswith("."):
+            comparison = local_checkout(root / edge.consumer / edge.location)
         lines.append(
             f"| {PROJECTS[edge.consumer]} | {PROJECTS[edge.provider]} | {edge.scope} "
             f"| `{locked[:8] or edge.location}` | `{current[:8]}` | {comparison} |"
@@ -140,8 +154,8 @@ def dependencies(root: Path, heads: dict[str, str]) -> str:
             "and annotated class fields at the locked and current revisions. A missing",
             "definition or changed field needs review. This scan excludes dynamic",
             "imports, unavailable history, inherited fields and native extensions.",
-            "Run consumer tests to",
-            "verify behavior.",
+            "New names may be absent from older releases. Check unresolved",
+            "re-exports by importing the consumer in the target environment.",
             "",
         ]
     )
@@ -217,8 +231,21 @@ def sources(repo: Path, revision: str) -> dict[str, str]:
 @cache
 def module_definitions(
     repo: Path, revision: str, path: str
-) -> dict[str, dict[str, str]]:
-    return definitions(sources(repo, revision).get(path, ""))
+) -> dict[str, dict[str, str] | None]:
+    files = sources(repo, revision)
+    prefix = path.removesuffix(".py")
+    source = files.get(path, files.get(prefix + "/__init__.py", ""))
+    result: dict[str, dict[str, str] | None] = dict(definitions(source))
+    for filename in files:
+        if filename.startswith(prefix + "/"):
+            child = filename.removeprefix(prefix + "/").removesuffix(".py")
+            if "/" not in child:
+                result.setdefault(child, {})
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                result.setdefault(item.asname or item.name, None)
+    return result
 
 
 @cache
@@ -239,25 +266,29 @@ def api_changes(root: Path, heads: dict[str, str], edge: Dependency) -> list[str
     findings = []
     for path, nodes in imports(root / name, heads[name]).items():
         for node in nodes:
-            if (
-                node.level
-                or not node.module
-                or not node.module.startswith(provider + ".")
-            ):
+            if node.level or not node.module or node.module.split(".")[0] != provider:
                 continue
             module = node.module.replace(".", "/") + ".py"
             old = module_definitions(repo, edge.revision, module)
             new = module_definitions(repo, current, module)
             for item in node.names:
                 symbol = item.name
-                if symbol not in old or old[symbol] == new.get(symbol):
+                before, after = old.get(symbol), new.get(symbol)
+                if symbol not in old and symbol not in new:
                     continue
-                detail = "definition removed"
-                if symbol in new:
-                    fields = old[symbol].keys() | new[symbol].keys()
-                    changed = sorted(
-                        f for f in fields if old[symbol].get(f) != new[symbol].get(f)
-                    )
+                if (symbol in old and before is None) or (
+                    symbol in new and after is None
+                ):
+                    detail = "unresolved re-export, check import"
+                elif before is None:
+                    detail = "absent from locked definitions"
+                elif after is None:
+                    detail = "definition removed"
+                elif before == after:
+                    continue
+                else:
+                    fields = before.keys() | after.keys()
+                    changed = sorted(f for f in fields if before.get(f) != after.get(f))
                     detail = "fields changed: " + ", ".join(changed)
                 findings.append(
                     f"- `{path}:{node.lineno}` imports "
@@ -275,6 +306,7 @@ PROJECTS = {
     "envelfo": "〰️ enveLFO",
     "lyte": "🧚 lyte",
     "middy": "🐶 middy",
+    "nmr": "nmr",
     "reccy": "🟥 reccy",
     "recs": "🎙 recs",
     "safaz": "🍃 safaz",
