@@ -21,7 +21,7 @@ consumer libraries and native extensions come from one environment.
 |---|---|
 | cntrl | `../safaz/.venv/bin/python -m pytest -q ../dotfiles/conformance/controller.py` |
 | tuney | `.venv/bin/python -m pytest -q ../dotfiles/conformance/tuning.py` |
-| baccy | `../recs/.venv/bin/python -m pytest -q ../dotfiles/conformance/recording.py` |
+| baccy | `uv run --project ../recs --frozen --no-editable --with simpleeval python -m pytest -q ../dotfiles/conformance/recording.py` |
 | lyte | `.venv/bin/python -m pytest -q ../dotfiles/conformance/lighting.py` |
 | arpeg | `.venv/bin/python -m pytest -q test/test_envelfo.py::test_composition_trace_and_restoration` |
 | baccy | `.venv/bin/python -m pytest -q test/test_upload.py::test_upload_accepts_headerless_compact_audio_records` |
@@ -43,7 +43,11 @@ consumer libraries and native extensions come from one environment.
 4. **Preserving a capture.** [Recording](../conformance/recording.py) feeds a
    real recs journal to baccy after each write. An escaped track name must
    survive, the take must become eligible at finish, and the journal must
-   remain protected until the footer. The baccy dry run separately checks
+   remain protected until the footer. The restore cases also compare both
+   takes and journals byte for byte after moving the archive and hiding
+   the source. Version 3 is complete. A torn footer or unsupported version
+   is incomplete. The command adds baccy's simpleeval dependency for the
+   archive reader. The baccy dry run separately checks
    legacy upload selection for two clock configurations. No transfer occurs.
 5. **Streaming a capture.** The streamO example feeds 960-frame blocks through
    the recs input path and compares 48,000 stereo frames with the expected
@@ -62,7 +66,7 @@ consumer libraries and native extensions come from one environment.
 
 ## Verification scope
 
-All nine commands passed again after integration (13 cases). The controller
+The original nine commands passed after the first integration (13 cases). The controller
 run used cntrl `96e6383b` and the installed safaz reference environment
 with enge `320c5714`, uFor `3ce4bfd7` and middy `0125b962`. The showCo
 test used `4b3dfed`. These local revisions differ from the
