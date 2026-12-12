@@ -22,7 +22,7 @@ consumer libraries and native extensions come from one environment.
 | cntrl | `../safaz/.venv/bin/python -m pytest -q ../dotfiles/conformance/controller.py` |
 | tuney | `.venv/bin/python -m pytest -q ../dotfiles/conformance/tuning.py` |
 | baccy | `uv run --project ../recs --frozen --no-editable --with simpleeval python -m pytest -q ../dotfiles/conformance/recording.py` |
-| lyte | `.venv/bin/python -m pytest -q ../dotfiles/conformance/lighting.py` |
+| lyte | `uv run --frozen --no-editable --with sounddevice --with threa python -m pytest -q --rootdir=../dotfiles -o "pythonpath=../showco ../recs ../dvice" ../dotfiles/conformance/lighting.py` |
 | arpeg | `.venv/bin/python -m pytest -q test/test_envelfo.py::test_composition_trace_and_restoration` |
 | baccy | `.venv/bin/python -m pytest -q test/test_upload.py::test_upload_accepts_headerless_compact_audio_records` |
 | showco | `.venv/bin/python -m pytest -q test/test_lyte.py::LyteClientTests::test_test_returns_queued_result` |
@@ -52,10 +52,11 @@ consumer libraries and native extensions come from one environment.
 5. **Streaming a capture.** The streamO example feeds 960-frame blocks through
    the recs input path and compares 48,000 stereo frames with the expected
    gain, mute and metering results. It stops before the network encoder.
-6. **Lighting.** The showCo test fixes the request at 30 percent for one
-   second. [Lighting](../conformance/lighting.py) feeds that same request
-   into lyte, then checks tinkly’s two packet fragments for 301 LEDs at
-   peak brightness. The two tests meet at the request values, without RPC.
+6. **Lighting.** [The light test](../conformance/lighting.py) passes showCo's
+   request to lyte in memory. It checks the echoed 30 percent level and
+   one-second duration, renders 301 LEDs and verifies tinkly's 900 and
+   3 byte payloads. Blackout, no pixel outputs and an incomplete reply
+   must all fail. No network connection or physical output is involved.
 7. **Slideshow timing.** Slyde reads its uFor probe and records a five-second
    pause. Elapsed time advances from 1,000 to 6,000 ticks while the playhead
    remains at 1,000.
