@@ -1,0 +1,12 @@
+UTC observations
+2026-01-01T10:00:00.000000+00:00 recs[1] header concert
+2026-01-01T10:00:01.000000+00:00 slyde pause playback=1000 milliseconds@1000 ordinal=0
+2026-01-01T10:00:04.000000+00:00 showCo Stream offline
+2026-01-01T10:00:06.000000+00:00 slyde resume playback=1000 milliseconds@6000 ordinal=1
+
+Native positions and evidence
+slyde dropped 2 observations
+broadcast opening start seconds@0 ordinal=0
+broadcast guest replacement seconds@60 ordinal=1
+broadcast guest submitted seconds@61 ordinal=2
+broadcast guest delivered seconds@61 ordinal=3

@@ -24,7 +24,7 @@ consumer libraries and native extensions come from one environment.
 | baccy | `../recs/.venv/bin/python -m pytest -q ../dotfiles/conformance/recording.py` |
 | lyte | `.venv/bin/python -m pytest -q ../dotfiles/conformance/lighting.py` |
 | arpeg | `.venv/bin/python -m pytest -q test/test_envelfo.py::test_composition_trace_and_restoration` |
-| baccy | `.venv/bin/python -m pytest -q test/test_upload.py::test_upload_accepts_compact_recs_v5_audio_records` |
+| baccy | `.venv/bin/python -m pytest -q test/test_upload.py::test_upload_accepts_headerless_compact_audio_records` |
 | showco | `.venv/bin/python -m pytest -q test/test_lyte.py::LyteClientTests::test_test_returns_queued_result` |
 | slyde | `.venv/bin/python -m pytest -q test/test_run_report.py::test_run_report_keeps_elapsed_time_and_playback_time_separate` |
 | streamo | `.venv/bin/python -m pytest -q test/test_recs_input.py::test_recs_pcm_uses_existing_mute_gain_and_metering` |
@@ -44,7 +44,7 @@ consumer libraries and native extensions come from one environment.
    real recs journal to baccy after each write. An escaped track name must
    survive, the take must become eligible at finish, and the journal must
    remain protected until the footer. The baccy dry run separately checks
-   upload selection for two clock configurations. No transfer occurs.
+   legacy upload selection for two clock configurations. No transfer occurs.
 5. **Streaming a capture.** The streamO example feeds 960-frame blocks through
    the recs input path and compares 48,000 stereo frames with the expected
    gain, mute and metering results. It stops before the network encoder.

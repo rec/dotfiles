@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from baccy.recs import audio_stream_parts, files_being_written
+from baccy.recs import files_being_written
 from recs.recording.session_record import (
     AudioFileRecord,
     SessionFooter,
     SessionRecordWriter,
-    audio_stream_id,
 )
+from ufor.journal import audio_stream_id, audio_stream_parts
 
 
 def test_backup_excludes_only_in_progress_files(tmp_path: Path) -> None:
