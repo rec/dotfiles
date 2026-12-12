@@ -79,7 +79,7 @@ def read_locks(name: str, manifest: str, uv: str, cargo: str) -> list[Dependency
                 Dependency(
                     consumer=name,
                     provider=provider,
-                    scope="Rust",
+                    scope=f"Rust {package['name']}",
                     revision=source.fragment,
                 )
             )

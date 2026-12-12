@@ -62,9 +62,9 @@ consumer libraries and native extensions come from one environment.
 
 ## Verification scope
 
-The initial local run passed all nine commands (13 cases). The controller
+All nine commands passed again after integration (13 cases). The controller
 run used cntrl `96e6383b` and the installed safaz reference environment
 with enge `320c5714`, uFor `3ce4bfd7` and middy `0125b962`. The showCo
-test used `fc2639c`. These local revisions differ from the
+test used `4b3dfed`. These local revisions differ from the
 [dependency report](suspects-dependencies.md) snapshots. Repeat the checks
 after updating either side of a contract.

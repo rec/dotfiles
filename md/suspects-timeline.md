@@ -6,11 +6,11 @@ The broadcast stays on its own clock because its UTC origin is unknown.
 The example uses synthetic events and uFor's conformance inputs.
 
 Run from dotfiles with a populated non-editable showCo environment.
-The command selects the uFor revision with shared observations for this
-process, leaving showCo's lockfile and installed packages alone.
+The report uses showCo’s locked dependencies, including the shared
+uFor observation types. It leaves the environment unchanged.
 
 ```sh
-uv run --project ../showco --no-sync --no-editable --with "ufor @ git+ssh://git@github.com/rec/ufor.git@4e8b262919d9332b90e877245c2304c6869bf883" \
+uv run --project ../showco --no-sync \
   bin/suspects_timeline.py --journals session/session-record.jsonl \
   --incidents incidents.json --slides run.json \
   --slides-zero 2026-01-01T10:00:00Z --broadcast programme.toml
@@ -41,7 +41,7 @@ To reproduce the [example](../bin/timeline_example.py) from sibling checkouts
 of dotfiles, showCo and uFor, run
 
 ```sh
-uv run --project ../showco --no-sync --no-editable --with "ufor @ git+ssh://git@github.com/rec/ufor.git@4e8b262919d9332b90e877245c2304c6869bf883" \
+uv run --project ../showco --no-sync \
   python -m pytest -q bin/timeline_example.py
 ```
 

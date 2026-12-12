@@ -58,7 +58,7 @@ def test_python_and_rust_locks_keep_separate_revisions_and_scopes() -> None:
     assert (python.scope, python.revision) == ("Python runtime", "abc")
     assert (midi.scope, midi.revision) == ("Python midi", "def")
     assert (local.scope, local.location) == ("Python transitive", "../reccy")
-    assert (rust.provider, rust.revision) == ("ufor", "ghi")
+    assert (rust.provider, rust.scope, rust.revision) == ("ufor", "Rust ufor", "ghi")
 
 
 def test_development_only_project_excludes_itself_and_unrelated_packages() -> None:
