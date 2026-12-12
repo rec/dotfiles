@@ -36,26 +36,26 @@ dependencies. A revision match alone does not establish compatibility.
 | 🎙 recs | 🔌 dvice | Python runtime | `d9fabcb9` | `d9fabcb9` | same |
 | 🎙 recs | 🟥 reccy | Python runtime | `f6c94ed1` | `2ff5f1aa` | 14 behind |
 | 🎙 recs | 🛸 uFor | Python runtime | `3ce4bfd7` | `71db4e42` | 415 behind, 133 ahead |
-| 🍃 safaz | 🚂 enge | Python reference | `6224c5b4` | `4bd0f40a` | 31 behind |
+| 🍃 safaz | 🚂 enge | Python reference | `6224c5b4` | `a90cec5b` | 34 behind |
 | 🍃 safaz | 〰️ enveLFO | Python dev | `1395d15a` | `4291a573` | 8 behind |
 | 🍃 safaz | 🐶 middy | Python transitive | `145a4808` | `f329826a` | 10 behind |
 | 🍃 safaz | 🟥 reccy | Python runtime | `19aeda30` | `2ff5f1aa` | 12 behind |
 | 🍃 safaz | 🛸 uFor | Python runtime | `1762369f` | `71db4e42` | 7 behind |
 | 🎪 showCo | 🔌 dvice | Python transitive | `661155cf` | `d9fabcb9` | 3 behind |
 | 🎪 showCo | 🟥 reccy | Python runtime | `f6c94ed1` | `2ff5f1aa` | 14 behind |
-| 🎪 showCo | 🎙 recs | Python runtime | `c21c2848` | `d6edf862` | 8 behind |
+| 🎪 showCo | 🎙 recs | Python runtime | `c21c2848` | `c877200c` | 9 behind |
 | 🎪 showCo | 🚰 streamO | Python runtime | `675e0c1f` | `fdaed4f0` | 5 behind |
 | 🎪 showCo | 🛸 uFor | Python transitive | `b75d80da` | `71db4e42` | 415 behind, 134 ahead |
 | 🖼️ slyde | 🟥 reccy | Python runtime | `deeaf9e1` | `2ff5f1aa` | 16 behind |
 | 🖼️ slyde | 🛸 uFor | Python runtime | `f4eda4c2` | `71db4e42` | 415 behind, 348 ahead |
 | 🚰 streamO | 🔌 dvice | Python transitive | `e2431754` | `d9fabcb9` | 7 behind |
 | 🚰 streamO | 🟥 reccy | Python runtime | `a140875b` | `2ff5f1aa` | 20 behind |
-| 🚰 streamO | 🎙 recs | Python runtime | `626dfc7e` | `d6edf862` | 31 behind |
+| 🚰 streamO | 🎙 recs | Python runtime | `626dfc7e` | `c877200c` | 32 behind |
 | 🚰 streamO | 🛸 uFor | Python transitive | `2d3378a8` | `71db4e42` | 474 behind, 12 ahead |
 | 🎄 tinkly | 🟥 reccy | Python dev | `a140875b` | `2ff5f1aa` | 20 behind |
-| 🎶 tuney | 🚂 enge | Python runtime | `cb1c4c17` | `4bd0f40a` | 2 behind |
+| 🎶 tuney | 🚂 enge | Python runtime | `cb1c4c17` | `a90cec5b` | 5 behind |
 | 🎶 tuney | 〰️ enveLFO | Python transitive | `1395d15a` | `4291a573` | 8 behind |
-| 🎶 tuney | 🐶 middy | Python transitive | `145a4808` | `f329826a` | 10 behind |
+| 🎶 tuney | 🐶 middy | Python runtime | `145a4808` | `f329826a` | 10 behind |
 | 🎶 tuney | 🟥 reccy | Python runtime | `e23e4261` | `2ff5f1aa` | history unavailable |
 | 🎶 tuney | 🛸 uFor | Python runtime | `71db4e42` | `71db4e42` | same |
 | 🛸 uFor | 🟥 reccy | Python runtime | `a140875b` | `2ff5f1aa` | 20 behind |
@@ -115,19 +115,19 @@ verify behavior.
 | Project | Revision | Present in these lockfiles |
 |---|---|---|
 | 🧬 arpeg | `231e82ac` | - |
-| 💾 baccy | `8b780ffc` | - |
+| 💾 baccy | `45e68564` | - |
 | 🤖 cntrl | `4f9a0d13` | - |
 | 🔌 dvice | `d9fabcb9` | recs, showco, streamo |
-| 🚂 enge | `4bd0f40a` | safaz, tuney |
+| 🚂 enge | `a90cec5b` | safaz, tuney |
 | 〰️ enveLFO | `4291a573` | arpeg, enge, safaz, tuney |
 | 🧚 lyte | `04790d2c` | - |
 | 🐶 middy | `f329826a` | arpeg, cntrl, enge, envelfo, safaz, tuney |
 | 🟥 reccy | `2ff5f1aa` | arpeg, baccy, cntrl, dvice, enge, envelfo, lyte, middy, recs, safaz, showco, slyde, streamo, tinkly, tuney, ufor |
-| 🎙 recs | `d6edf862` | showco, streamo |
+| 🎙 recs | `c877200c` | showco, streamo |
 | 🍃 safaz | `b9ab813a` | - |
 | 🎪 showCo | `81bd0163` | - |
-| 🖼️ slyde | `286911c9` | - |
+| 🖼️ slyde | `bb1f2e5b` | - |
 | 🚰 streamO | `fdaed4f0` | showco |
 | 🎄 tinkly | `07d28a2a` | lyte |
-| 🎶 tuney | `93173534` | - |
+| 🎶 tuney | `3e678603` | - |
 | 🛸 uFor | `71db4e42` | arpeg, enge, envelfo, lyte, middy, recs, safaz, showco, slyde, streamo, tuney |

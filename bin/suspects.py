@@ -12,6 +12,7 @@ import tomllib
 import tyro
 from packaging.requirements import Requirement
 from pydantic import BaseModel
+from suspects_capabilities import capabilities
 
 
 class Reports(BaseModel, frozen=True):
@@ -32,7 +33,11 @@ def main() -> None:
     heads = {p: git(root / p, "rev-parse", "origin/main").strip() for p in PROJECTS}
     output = Path(__file__).resolve().parents[1] / "md"
     report = dependencies(root, heads)
+    packages = {p: sources(root / p, h) for p, h in heads.items()}
+    rust = git(root / "enge", "show", f"{heads['enge']}:src/effects/runtime.rs")
+    matrix = capabilities(packages, heads, rust)
     (output / "suspects-dependencies.md").write_text(report, encoding="utf-8")
+    (output / "suspects-capabilities.md").write_text(matrix, encoding="utf-8")
 
 
 def git(repo: Path, *args: str) -> str:
