@@ -18,7 +18,8 @@ def test_release_order_respects_declared_runtime_dependencies() -> None:
         releases.SUSPECTS, root, update.run_command_with_timeout
     )
     positions = {p.program.name: i for i, p in enumerate(plans)}
-    assert len(positions) == len(plans) == 18
+    assert len(positions) == len(plans)
+    assert "slyde" not in positions
     assert positions.keys() == set(releases.SUSPECTS)
     for item in plans:
         manifest = item.program.directory / "pyproject.toml"

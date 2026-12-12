@@ -71,7 +71,8 @@ consumer libraries and native extensions come from one environment.
    the older voice. The second leaves silence. A gain effect driven by
    enveLFO must give the same samples across a split around the first release.
 9. **Release order.** [The planner test](../conformance/releases.py) checks
-   all 18 local manifests against the order showCo would use. It publishes nothing.
+   the 17 selected manifests against the order showCo would use. It verifies
+   that slyde is excluded and publishes nothing.
 10. **Restored timeline.** [The archive test](../bin/timeline_example.py) reads
     recs, slyde and showCo contributions after moving the archive and hiding
     the originals. Incidents during pauses, gaps and drops remain visible.
