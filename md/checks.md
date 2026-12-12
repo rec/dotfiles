@@ -1,8 +1,8 @@
 # Checks across the unusual suspects
 
 `reccy.checks` lets operations share observations.
-Start with recs, streamO and showCo. Keep the actual checks
-as ordinary functions in the applications that know how to perform them.
+The applications collect evidence and choose which conditions must hold.
+See [where each project uses checks](#adoption-and-verification).
 
 The useful common question is **“Do we have enough evidence to proceed with
 this operation?”** Preflight asks it before a show. A monitor asks it again
@@ -26,33 +26,30 @@ an offline device. These commands answer different questions. Combining
 them into a single mandatory sequence would make offline editing depend on
 live equipment.
 
-There is also a concrete defect worth fixing. [The device check](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/daemon/preflight.py#L156)
-rejects an empty list, then filters out non-dictionaries. A snapshot with
-`devices = [None]` reaches the success branch with “0 online”. A mixture
-of valid and malformed entries can hide an input. Validate the entire list
-at the snapshot boundary. Report unreadable evidence as unknown and block
-a required live capture. Keep the legitimate empty-list failure separate.
+The [original device check](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/recs/daemon/preflight.py#L156)
+filtered out malformed entries. Even `devices = [None]` could pass with
+“0 online”. The [current check](https://github.com/rec/recs/blob/b4667437bb3f9053461c379f479b88ae9f52ec86/recs/daemon/preflight.py)
+requires a boolean online state for every entry. Invalid snapshots are
+unknown. An empty inventory or a known offline device fails. All three
+block live preflight.
 
 ### 2. A warning can prevent a specific operation
 
 [StreamO](https://github.com/rec/streamo/blob/fdaed4f03da36a8b6f480b03b847e6a419756edf/streamo/preflight.py#L202) warns if recs is intentionally paused
 or muted. It can also warn when a subscriber already occupies the stereo
 pair. [ShowCo's recovery check](https://github.com/rec/showco/blob/4b3dfed03b16a8358788ac75d5e74a81c1bb7710/showco/runtime/twitch.py#L195) needs an idle,
-enabled, unmuted, unpaused pair on the same daemon instance. It already calls
-streamO's media and encoder checks, then repeats parts of the inspection.
+enabled, unmuted, unpaused pair on the same daemon instance.
 
-Extract the interpretation of **one** `RecsConnection.inspect()` result
-within streamO. Preserve distinct facts about instance, forwarding, mute,
-pause and occupancy. ShowCo can reuse those facts and retain its instance
-token and recovery checks. A prose warning loses the distinction between an
-intentional mute and another subscriber. A second inspection can observe a
-different daemon.
+Both callers now use `streamo.preflight.forwarding_results(inspection)`.
+They evaluate forwarding, pause, mute and occupancy from one inspection
+per operation. showCo also verifies the daemon token and endpoint before
+subscribing. A later recovery attempt needs its own fresh inspection.
 
 ### 3. “Skipped” has several meanings
 
 [StreamO's report](https://github.com/rec/streamo/blob/fdaed4f03da36a8b6f480b03b847e6a419756edf/streamo/preflight.py#L24) is successful whenever there is
-no failure. Its existing JSON and exit status have users. The new assessment
-needs more information than that boolean.
+no failure. Its existing JSON and exit status have users. The table below
+suggests how a host could interpret each case.
 
 | Existing case | What the caller actually knows | Proposed treatment |
 |---|---|---|
@@ -70,10 +67,11 @@ English messages.
 
 ## Project inventory
 
-Source review of the 17 participating projects on 12 December 2026.
+Original source review of the 17 participating projects on 12 December 2026.
 Links point to the local `origin/main` revisions inspected, including where
 a working checkout differed. This is a review of code and existing tests.
-No applications, probes, devices or live services were run.
+The last column records recommendations from the review. The adoption
+section below describes the changes that landed.
 
 | Project | Evidence already available | Best use of a shared check |
 |---|---|---|
@@ -121,8 +119,8 @@ defines three types.
 | `Report(results=..., required=...)` | Whether one operation can proceed with these results. |
 
 Name a key after a **positive proposition**, such as
-`recs.capture.main.online` or `streamo.forwarding.unmuted`. Use a stable
-configured identity for repeated subjects. Never use a display label,
+`unmuted` for one selected forwarding pair. Use a stable configured
+identity for repeated subjects. Never use a display label,
 changing PortAudio index or a message as the join key. Keys are local to
 one report. A host combining two runs must keep them separate, even
 when they use identical keys.
@@ -170,38 +168,27 @@ measuring “responded within two seconds” fails that condition.
 
 ### Same observation, two policies
 
-Suppose the recs source is intentionally muted. The provider has already
-inspected it. This example uses one configured forwarding pair. The host
-passes the inspected mute flag to a pure function. Here `None` means the
-inspection could not establish the mute state.
+Suppose a recs inspection found forwarding enabled, idle and unpaused,
+but the selected input was muted. Given that `inspection`, the following
+code evaluates both policies without opening a device.
 
 ```python
-from reccy.checks import Outcome, Report, Result
+from reccy.checks import Report
+from streamo.preflight import forwarding_results
 
+snapshot = forwarding_results(inspection)
+preflight = Report(results=snapshot, required=["enabled"])
+recovery = Report(
+    results=snapshot, required=["enabled", "idle", "unmuted", "unpaused"]
+)
 
-def check_unmuted(muted: bool | None) -> Result:
-    key = "streamo.forwarding.unmuted"
-    if muted is None:
-        return Result(key=key, outcome=Outcome.unknown, detail="No mute state")
-    return Result(
-        key=key,
-        outcome=Outcome.failed if muted else Outcome.passed,
-        detail="Recs input is muted" if muted else "Recs input is unmuted",
-    )
-
-
-key = "streamo.forwarding.unmuted"
-snapshot = [check_unmuted(True)]
-inspection = Report(results=snapshot, required=[])
-recovery = Report(results=snapshot, required=[key])
-
-assert inspection.ok and inspection.warnings == snapshot
-assert not recovery.ok and recovery.failures == snapshot
+assert preflight.ok and [r.key for r in preflight.warnings] == ["unmuted"]
+assert not recovery.ok and recovery.failures == preflight.warnings
 ```
 
-No second RPC, hardware probe or string parsing occurs. An unavailable
-snapshot would produce `unknown`, leaving the operator with a different
-remedy.
+streamO treats a pause, mute or existing subscription as a warning when
+forwarding is enabled. Otherwise it requires an idle pair.
+showCo always requires all four conditions for recovery.
 
 ### Preparing a show
 
@@ -278,27 +265,33 @@ two consumers need the same presentation.
 
 The [reccy tests](https://github.com/rec/reccy/blob/56b5cf8ad4922d197fe160e9ee9522126c72a8e5/test/test_checks.py)
 cover all eight combinations above, missing results, duplicates, empty
-reports, ordering and JSON round trips. Host adoption remains proposed.
+reports, ordering and JSON round trips.
 
-1. **Check the recs snapshot boundary.** Test the malformed recs list alongside
-   the [offline-device case](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/test/daemon/test_preflight.py#L67).
-2. **Preserve each command's contract.** Keep recs project inspection and
-   daemon preflight separate. Check [warning and failure behaviour](https://github.com/rec/recs/blob/092797963c5f27862425d5cd85d65f2a97e752fc/test/runtime/test_readiness.py#L28).
-   Retain streamO's `pass/fail/warning/skipped` wire strings and `ok`
-   semantics. Test [CLI/RPC equality and redaction](https://github.com/rec/streamo/blob/fdaed4f03da36a8b6f480b03b847e6a419756edf/test/test_preflight.py#L217)
-   and [no subscription during inspection](https://github.com/rec/streamo/blob/fdaed4f03da36a8b6f480b03b847e6a419756edf/test/test_recs_input.py#L202).
-   Generate old and new views from the same observation at the source.
-3. **Use showCo as the first cross-project consumer.** Compare existing
-   [readiness results](https://github.com/rec/showco/blob/4b3dfed03b16a8358788ac75d5e74a81c1bb7710/test/test_readiness.py#L9) with reports
-   for disabled services, missing snapshots, muted forwarding, a replaced
-   daemon and a stale device generation. Confirm the inspection is performed
-   once. Preserve the stricter recovery gate and its operator messages.
-4. **Try the same API on baccy before expanding it.** Verify that a failed
-   destination remains distinct from an empty one and that independent
-   sessions still proceed. A global blocked summary must not accidentally
-   replace [per-session execution policy](https://github.com/rec/baccy/blob/8730932e9c0d46f3a4518fb682ba2cad9df2b2de/test/test_upload_preflight.py#L164).
-5. **Stop if the shared layer only renames booleans.** The adoption test is
-   whether two hosts can reuse one observation, explain an unknown result
-   and preserve their existing decisions without copying a probe. Leave
-   internal validators, rendering loops and standalone diagnostics alone
-   where there is no second consumer.
+The following table covers the 17 participating projects. The links lead to the
+Python code that uses the shared types. arpeg uses its development tools.
+dvice, enveLFO and tinkly keep their runtime dependencies unchanged.
+nmr remains deferred.
+
+| Project | Where checks run | What the result means |
+|---|---|---|
+| arpeg | [Performance tool](https://github.com/rec/arpeg/blob/5cfe8076cf5a57729d206c7c2f70535db4a431d1/tools/check_performance.py) | `tuning_report` checks selected notes. The load test evaluates ownership, balanced releases and buffer exhaustion after timing ends. |
+| baccy | [Destination probes](https://github.com/rec/baccy/blob/52f7c32577c27c60472c3a964c2bf7a8e18e62a7/baccy/destination_checks.py) | `destination_report` tests each distinct destination. An SSH process timeout is inconclusive. An installation with no destinations performs no tests. |
+| cntrl | [Deployment budget](https://github.com/rec/cntrl/blob/596f76c0737b8108f866acf144f0f6afe30a41ac/cntrl/browser/backups.py) | `deployment_space_result` separates missing measurements from insufficient space. Both block deployment. |
+| dvice | [Recorder device lifecycle](https://github.com/rec/recs/blob/7eb7132311171b9ed8c9be49aa7cb6e6d08cdca8/recs/runtime/device_lifecycle.py) | `discovery_result` distinguishes a completed empty scan from a failed or unfinished scan. Only completed scans update device presence. |
+| enge and enveLFO | [Effect preparation](https://github.com/rec/enge/blob/d5fce9af255b73db5fdada127b3c0b030486dc50/enge/effects.py) | `preparation_report` is an explicit diagnostic. It prepares the effect graph and then the modulation graph. A failed first step skips the second. |
+| lyte | [Output diagnostics](https://github.com/rec/lyte/blob/2fa01edd89929bd5d7b3fe98a8d3ee66822091fa/lyte/output_diagnostics.py) | A demonstration without an operator vote remains unknown. |
+| middy | [Python monitor](https://github.com/rec/middy/blob/3a42f10e65f522cc394b67d809f9b59032447518/middy/_monitor.py) | `monitor_checks` examines drops, diagnostics and timestamp regressions after monitoring. Filtering leaves the result alone. |
+| reccy | [Package verification](https://github.com/rec/reccy/blob/e6a447d1d3ce943cc6092abb54f34351998ba3a6/reccy/runtime/asset_sets.py) | `package_results` yields each member's outcome. `verify_package` still raises labelled failures. |
+| recs | [Daemon preflight](https://github.com/rec/recs/blob/7eb7132311171b9ed8c9be49aa7cb6e6d08cdca8/recs/daemon/preflight.py) and [project readiness](https://github.com/rec/recs/blob/7eb7132311171b9ed8c9be49aa7cb6e6d08cdca8/recs/runtime/readiness.py) | Daemon preflight requires all five checks. Offline selection can warn about a missing input while rejecting an ambiguous one. |
+| safaz | [Conversion results](https://github.com/rec/safaz/blob/a858b1618929d1363d8a8ebd398b5579a9349b9d/safaz/model.py) | `SfzCompileResult.readiness()` requires an instrument. Unsupported features warn and retain their original locations. |
+| showCo and streamO | [Recovery](https://github.com/rec/showco/blob/786029725cefe7f5efaf4324571baed4d38a4e0c/showco/runtime/twitch.py) and [preflight](https://github.com/rec/streamo/blob/e137a4ce3f97859174fe3ebf48c8575d9c04570e/streamo/preflight.py) | Both use the same forwarding results. The example above shows why their policies differ. |
+| slyde | [Media probe](https://github.com/rec/slyde/blob/2793069aeb1c0f2a3fc0b6cf655e7034e88c14a8/slyde/probe.py) | A missing frame is unknown. A frame outside its seek window fails. |
+| tinkly | [Discovery in lyte](https://github.com/rec/lyte/blob/2fa01edd89929bd5d7b3fe98a8d3ee66822091fa/lyte/twinkly/realtime.py) | `discovery_attempt` distinguishes a socket error from a completed scan with no replies. |
+| tuney | [Playback diagnostics](https://github.com/rec/tuney/blob/4c8ad657c802a84fa6eece87fc3f653572ec77ee/tuney/audio/diagnostics.py) | `playback_report()` checks pending callback errors without draining notifications. The cumulative status count is advisory. |
+| uFor | [Score library](https://github.com/rec/ufor/blob/31fbbc4627c0c1b94164e60dabf9834706f31745/ufor/library.py) | `Library.readiness(required)` takes library and address keys such as `local:/song.toml`. Other entries remain advisory. |
+
+The [streamO tests](https://github.com/rec/streamo/blob/e137a4ce3f97859174fe3ebf48c8575d9c04570e/test/test_recs_input.py)
+check that inspection never subscribes. The [showCo tests](https://github.com/rec/showco/blob/786029725cefe7f5efaf4324571baed4d38a4e0c/test/test_twitch.py)
+check that a muted pair blocks subscription. The [recs tests](https://github.com/rec/recs/blob/7eb7132311171b9ed8c9be49aa7cb6e6d08cdca8/test/daemon/test_preflight.py)
+cover an offline device, an empty inventory and malformed snapshots.
+Existing host commands retain their own output and exit conventions.
