@@ -182,6 +182,26 @@ class ReleaseTest(unittest.TestCase):
 
         run.assert_not_called()
 
+    def test_pyinstaller_builds_use_fresh_analysis_directories(self) -> None:
+        release = release_module()
+        with TemporaryDirectory() as directory, chdir(directory):
+            Path("install").mkdir()
+            Path("install/pyinstaller_entrypoint.py").touch()
+            with (
+                mock.patch.object(release.platform, "system", return_value="Linux"),
+                mock.patch.object(release, "run") as run,
+            ):
+                release.build_project("recs", "Recs", set())
+                release.build_project("recs", "Recs", set())
+
+        first, second = (c.args for c in run.call_args_list)
+        self.assertNotEqual(
+            first[first.index("--workpath") + 1], second[second.index("--workpath") + 1]
+        )
+        self.assertEqual(
+            first[first.index("--distpath") + 1], second[second.index("--distpath") + 1]
+        )
+
     def test_release_publishes_pushed_tag(self) -> None:
         self.check_release(publish=False)
 

@@ -272,10 +272,6 @@ def build_project(project_name: str, app_name: str, dependencies: set[str]) -> N
         "--noconfirm",
         "--distpath",
         str(build_root / "dist"),
-        "--workpath",
-        str(build_root / "build"),
-        "--specpath",
-        str(build_root),
         "--windowed",
         "--disable-windowed-traceback",
         "--name",
@@ -308,17 +304,25 @@ def build_project(project_name: str, app_name: str, dependencies: set[str]) -> N
 
     args.append(str(entrypoint))
 
-    run(
-        "uv",
-        "run",
-        "--with",
-        "pyinstaller",
-        "--with",
-        "pillow",
-        "pyinstaller",
-        *args,
-        label=f"PyInstaller build in {build_root / 'dist'}",
-    )
+    # Cached analysis can reference files in an older installed distribution.
+    with TemporaryDirectory(prefix=f"{project_name}-pyinstaller-") as work:
+        run(
+            "uv",
+            "run",
+            "--locked",
+            "--no-editable",
+            "--with",
+            "pyinstaller",
+            "--with",
+            "pillow",
+            "pyinstaller",
+            "--workpath",
+            str(Path(work) / "build"),
+            "--specpath",
+            work,
+            *args,
+            label=f"PyInstaller build in {build_root / 'dist'}",
+        )
 
     if platform.system() == "Darwin":
         run(
