@@ -1,5 +1,4 @@
 #!/Users/tom/code/dotfiles/.venv/bin/python
-from __future__ import annotations
 
 import os
 import platform
@@ -10,7 +9,7 @@ import sys
 from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from typing import Annotated, Literal, cast
 
 import tyro
@@ -74,11 +73,19 @@ def main() -> int:
     ruff_paths, find_paths = checked_paths(project_name)
 
     run("uv", "run", "pytest")
-    run_linter(
-        "uv", "run", "ruff", "check", "--fix", "--select", "B,E,F,I", *ruff_paths
+    run(
+        "uv",
+        "run",
+        "ruff",
+        "check",
+        "--fix",
+        "--select",
+        "B,E,F,I",
+        *ruff_paths,
+        check_changes=True,
     )
-    run_linter("uv", "run", "ruff", "format", "--check", *ruff_paths)
-    run_linter("uv", "run", "ty", "check", ruff_paths[0])
+    run("uv", "run", "ruff", "format", "--check", *ruff_paths, check_changes=True)
+    run("uv", "run", "ty", "check", ruff_paths[0], check_changes=True)
     run_pyupgrade(find_paths, python_version)
     run("git", "diff", "--check")
 
@@ -214,7 +221,14 @@ def checked_paths(project_name: str) -> tuple[list[str], list[str]]:
 def run_pyupgrade(find_paths: list[str], python_version: str) -> None:
     files = [str(p) for root in find_paths for p in Path(root).rglob("*.py")]
     if files:
-        run_linter("uv", "run", "pyupgrade", f"--py{python_version}-plus", *files)
+        run(
+            "uv",
+            "run",
+            "pyupgrade",
+            f"--py{python_version}-plus",
+            *files,
+            check_changes=True,
+        )
 
 
 def clean_dist() -> None:
@@ -294,7 +308,17 @@ def build_project(project_name: str, app_name: str, dependencies: set[str]) -> N
 
     args.append(str(entrypoint))
 
-    run("uv", "run", "--with", "pyinstaller", "--with", "pillow", "pyinstaller", *args)
+    run(
+        "uv",
+        "run",
+        "--with",
+        "pyinstaller",
+        "--with",
+        "pillow",
+        "pyinstaller",
+        *args,
+        label=f"PyInstaller build in {build_root / 'dist'}",
+    )
 
     if platform.system() == "Darwin":
         run(
@@ -361,19 +385,28 @@ def command_fails(*args: str) -> bool:
     return res.returncode == 0
 
 
-def run(*args: str) -> None:
-    subprocess.run(args, check=True)
-
-
-def run_linter(*args: str) -> None:
-    result = subprocess.run(args)
-    if changes := tracked_changes():
-        sys.exit(
-            f"{args[2]} changed the working tree; review and commit the changes, "
-            f"then rerun the release:\n{changes}"
-        )
-    result.check_returncode()
+def run(*args: str, label: str | None = None, check_changes: bool = False) -> None:
+    step = label or " ".join(args[:3])
+    with TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
+        result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT)
+        changes = tracked_changes() if check_changes else ""
+        if result.returncode or changes:
+            print(f"{step} failed (exit {result.returncode or 1})", file=sys.stderr)
+            log.seek(0)
+            shutil.copyfileobj(log, sys.stderr)
+            if changes:
+                sys.exit(
+                    f"{args[2]} changed the working tree; "
+                    "review and commit the changes, "
+                    f"then rerun the release:\n{changes}"
+                )
+            result.check_returncode()
+    print(f"{step} complete", flush=True)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except subprocess.CalledProcessError as error:
+        code = error.returncode
+        sys.exit(code if code > 0 else 128 - code)

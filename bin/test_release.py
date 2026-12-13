@@ -2,9 +2,11 @@ import importlib.util
 import subprocess
 import sys
 import unittest
-from contextlib import chdir
+from contextlib import chdir, redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TextIO
 from unittest import mock
 
 
@@ -89,7 +91,7 @@ class ReleaseTest(unittest.TestCase):
                     ) as git_output,
                     self.assertRaises(SystemExit) as stopped,
                 ):
-                    release.run_linter("uv", "run", tool)
+                    release.run("uv", "run", tool, check_changes=True)
                     git_output.assert_called_once_with(
                         "status", "--porcelain", "--untracked-files=no"
                     )
@@ -110,7 +112,44 @@ class ReleaseTest(unittest.TestCase):
             mock.patch.object(release, "git_output", return_value=""),
             self.assertRaises(subprocess.CalledProcessError),
         ):
-            release.run_linter("uv", "run", "pyupgrade")
+            release.run("uv", "run", "pyupgrade", check_changes=True)
+
+    def test_release_step_reports_output_only_on_failure(self) -> None:
+        release = release_module()
+        for returncode in (0, 17):
+            with (
+                self.subTest(returncode=returncode),
+                redirect_stdout(StringIO()) as output,
+                redirect_stderr(StringIO()) as errors,
+                mock.patch.object(release.subprocess, "run") as process,
+            ):
+
+                def build(
+                    args: tuple[str, ...],
+                    *,
+                    stdout: TextIO,
+                    stderr: int,
+                    returncode: int = returncode,
+                ) -> subprocess.CompletedProcess[bytes]:
+                    self.assertEqual(stderr, subprocess.STDOUT)
+                    stdout.write("PyInstaller analysis\nPyInstaller diagnostic\n")
+                    return subprocess.CompletedProcess(args, returncode)
+
+                process.side_effect = build
+                if returncode:
+                    with self.assertRaises(subprocess.CalledProcessError) as failed:
+                        release.run("pyinstaller", label="PyInstaller build")
+                    self.assertEqual(failed.exception.returncode, returncode)
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertEqual(
+                        errors.getvalue(),
+                        "PyInstaller build failed (exit 17)\n"
+                        "PyInstaller analysis\nPyInstaller diagnostic\n",
+                    )
+                else:
+                    release.run("pyinstaller", label="PyInstaller build")
+                    self.assertEqual(output.getvalue(), "PyInstaller build complete\n")
+                    self.assertEqual(errors.getvalue(), "")
 
     def test_verification_paths_use_the_top_level_package(self) -> None:
         release = release_module()
@@ -219,7 +258,6 @@ class ReleaseTest(unittest.TestCase):
             mock.patch.object(release, "clean_dist") as clean_dist,
             mock.patch.object(release, "build_distributions") as build_distributions,
             mock.patch.object(release, "run") as run,
-            mock.patch.object(release, "run_linter") as run_linter,
             mock.patch.object(
                 release, "bump_cargo_version", return_value="1.2.3"
             ) as bump_cargo_version,
@@ -231,7 +269,7 @@ class ReleaseTest(unittest.TestCase):
             release.main()
             self.assertNotIn("VIRTUAL_ENV", release.os.environ)
 
-        run_linter.assert_any_call("uv", "run", "ty", "check", "library")
+        run.assert_any_call("uv", "run", "ty", "check", "library", check_changes=True)
         if dynamic:
             bump_cargo_version.assert_has_calls(
                 [mock.call("minor", dry_run=True), mock.call("minor")]
